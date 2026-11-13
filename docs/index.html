@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>कानपुर ⇄ हरदोई बस</title>
+  <meta name="description" content="कानपुर और हरदोई के बीच UPSRTC बसों की लाइव लोकेशन और समय सारणी" />
+  <meta name="theme-color" content="#c2410c" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="बस ट्रैकर" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <style>
+    :root {
+      --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280;
+      --line: #e5e7eb; --accent: #c2410c; --accent-soft: #fff7ed; --ok: #15803d; --warn: #b45309;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+
+    header { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top)); }
+    .tabs { display: flex; gap: 6px; background: #f1f2f4; padding: 4px; border-radius: 10px; max-width: 420px; }
+    .tab { flex: 1; border: 0; background: transparent; padding: 9px 10px; border-radius: 7px; font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); cursor: pointer; }
+    .tab.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    .status { margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .status b { color: var(--ok); font-weight: 600; }
+    .status b.down { color: var(--warn); }
+
+    main { flex: 1; min-height: 0; display: grid; grid-template-columns: 360px 1fr; }
+    #list { overflow-y: auto; background: var(--card); border-right: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+    #map { height: 100%; }
+
+    .bus { padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+    .bus:hover { background: #fafafa; }
+    .bus.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+    .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .num { font-weight: 700; font-size: 15px; letter-spacing: .01em; }
+    .left { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+    .where { font-size: 13px; margin-top: 3px; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+    .times { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+    .bar > div { height: 100%; background: var(--accent); }
+
+    .head { padding: 12px 16px 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+    .note { margin: 4px 16px 12px; padding: 10px 12px; border-radius: 8px; font-size: 13px; background: #f3f4f6; color: var(--muted); }
+    .note.warn { background: #fef3c7; color: #92400e; }
+    .note.link { cursor: pointer; text-align: center; }
+
+    .tt { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .tt td { padding: 7px 16px; border-top: 1px solid var(--line); }
+    .tt td:last-child { text-align: right; color: var(--muted); font-size: 12px; }
+    .tt tr.past td { color: #b0b5bd; }
+
+    /* add-to-home-screen banner */
+    #install { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 1000; display: none;
+      background: var(--card); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 12px 14px; gap: 12px; align-items: center; max-width: 460px; margin: 0 auto; }
+    #install.show { display: flex; }
+    #install img { width: 44px; height: 44px; border-radius: 10px; flex: none; }
+    #install .txt { flex: 1; font-size: 14px; line-height: 1.35; }
+    #install .txt small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+    #install .add { border: 0; background: var(--accent); color: #fff; font: inherit; font-weight: 600; font-size: 14px; padding: 9px 14px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+    #install .close { border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; padding: 4px; }
+
+    @media (max-width: 720px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 40vh 1fr; }
+      #map { order: 1; }
+      #list { order: 2; border-right: 0; border-top: 1px solid var(--line); }
+      .tabs { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="tabs">
+      <button class="tab" data-dir="to-hardoi">कानपुर → हरदोई</button>
+      <button class="tab" data-dir="to-kanpur">हरदोई → कानपुर</button>
+    </div>
+    <div class="status" id="status">लोड हो रहा है…</div>
+  </header>
+  <main>
+    <div id="list"></div>
+    <div id="map"></div>
+  </main>
+
+  <div id="install" role="dialog" aria-label="होम स्क्रीन पर जोड़ें">
+    <img src="icons/icon-192.png" alt="" />
+    <div class="txt">होम स्क्रीन पर जोड़ें<small id="install-hint">ऐप की तरह एक टैप में खोलें</small></div>
+    <button class="add" id="install-add">जोड़ें</button>
+    <button class="close" id="install-close" aria-label="बंद करें">×</button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

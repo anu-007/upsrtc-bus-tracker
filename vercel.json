@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["bom1"],
+  "functions": {
+    "api/buses.py": {
+      "maxDuration": 60,
+      "includeFiles": "{api/_busdata.py,docs/routes.json}"
+    }
+  }
+}
