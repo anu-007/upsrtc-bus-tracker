@@ -2,4 +2,4 @@
 // Online, the site is on GitHub Pages and the API runs on Vercel.
 window.API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname)
   ? ""
-  : "https://VERCEL_URL_PLACEHOLDER";
+  : "https://kanpur-hardoi-bus.vercel.app";
