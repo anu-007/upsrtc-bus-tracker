@@ -6,6 +6,9 @@
     "api/buses.py": {
       "maxDuration": 60,
       "includeFiles": "{api/_busdata.py,docs/routes.json}"
+    },
+    "api/road.py": {
+      "maxDuration": 30
     }
   },
   "headers": [

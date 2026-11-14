@@ -161,7 +161,50 @@ function distanceText(b) {
     }
     return `बस आपसे आगे निकल चुकी है · सड़क से ${fmtKm(-ahead)} आगे`;
   }
+  // Off the bus's road: ask the server for the driving distance (OpenStreetMap routing)
+  const rd = roadFor(b);
+  if (rd?.result) {
+    const m = rd.result.durationMin;
+    return `<b>सड़क से ${fmtKm(rd.result.distanceKm)} दूर</b> · गाड़ी से लगभग ${m < 60 ? `${m} मिनट` : `${Math.floor(m / 60)} घंटा ${m % 60} मिनट`}`;
+  }
+  if (rd?.pending) return `<b>आपसे ${fmtKm(straight)} दूर</b> (सीधी दूरी) · सड़क की दूरी निकाली जा रही है…`;
   return `<b>आपसे ${fmtKm(straight)} दूर</b> (सीधी दूरी)`;
+}
+
+// Road distance cache for the selected bus. Refetch only when it's old or someone moved,
+// to stay well inside the routing service's free quota.
+const ROAD_MAX_AGE_MS = 120000;
+const ROAD_MOVE_KM = 0.5;
+let roadInfo = null; // { bus, from, to, at, pending, result, failed }
+
+function roadFor(b) {
+  const from = { lat: b.lat, lng: b.lng };
+  const to = { lat: me.lat, lng: me.lng };
+  const r = roadInfo;
+  const fresh = r && r.bus === b.number && Date.now() - r.at < ROAD_MAX_AGE_MS &&
+    straightKm(r.from, from) < ROAD_MOVE_KM && straightKm(r.to, to) < ROAD_MOVE_KM;
+  if (fresh || (r?.pending && r.bus === b.number)) return r;
+  if (r?.failed && r.bus === b.number && Date.now() - r.at < ROAD_MAX_AGE_MS) return r; // back off after errors
+  fetchRoad(b.number, from, to);
+  return roadInfo;
+}
+
+async function fetchRoad(bus, from, to) {
+  const keep = roadInfo?.bus === bus ? roadInfo.result : null; // keep showing the old answer while refreshing
+  roadInfo = { bus, from, to, at: Date.now(), pending: !keep, result: keep };
+  const p = (x) => `${x.lat.toFixed(3)},${x.lng.toFixed(3)}`; // ~100 m, so nearby requests share the cache
+  try {
+    const res = await fetch(`${API_BASE}/api/road?from=${p(from)}&to=${p(to)}`);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || res.status);
+    if (roadInfo.bus !== bus) return;
+    roadInfo = { bus, from, to, at: Date.now(), pending: false, result: body };
+  } catch (e) {
+    console.warn("Road distance failed:", e);
+    if (roadInfo.bus !== bus) return;
+    roadInfo = { bus, from, to, at: Date.now(), pending: false, result: null, failed: true };
+  }
+  render();
 }
 
 const fmtKm = (km) => (km < 1 ? `${Math.round(km * 1000)} मीटर` : `${km < 10 ? km.toFixed(1) : Math.round(km)} किमी`);
@@ -220,8 +263,11 @@ function drawMe() {
   }
   if (me && b) {
     const pts = [[b.lat, b.lng], [me.lat, me.lng]];
-    if (!meLine) meLine = L.polyline(pts, { color: "#2563eb", weight: 2, dashArray: "6 6", opacity: 0.8 }).addTo(map);
-    meLine.setLatLngs(pts);
+    // Draw the actual road path when we have one, else a dashed straight line
+    const road = roadInfo?.bus === b.number && roadInfo.result?.line?.length > 1 ? roadInfo.result.line : null;
+    if (!meLine) meLine = L.polyline(pts, { color: "#2563eb", weight: 3, opacity: 0.8 }).addTo(map);
+    meLine.setLatLngs(road || pts);
+    meLine.setStyle({ dashArray: road ? null : "6 6", weight: road ? 4 : 2 });
     if (fitBusAndMe) {
       fitBusAndMe = false;
       map.fitBounds(pts, { padding: [60, 60], maxZoom: 14 });

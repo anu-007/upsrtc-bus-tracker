@@ -1,7 +1,8 @@
-"""Local dev server: serves the site in docs/ and the API at /api/buses.
+"""Local dev server: serves the site in docs/ and the API at /api/buses and /api/road.
 
 Run:  python3 server.py   then open http://localhost:8765
-Online, docs/ is served by GitHub Pages and api/ runs on Vercel.
+      (for road distances: ORS_API_KEY=... python3 server.py)
+Online, everything runs on Vercel.
 """
 
 import sys
@@ -10,9 +11,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "api"))
-from buses import respond  # noqa: E402
+import buses  # noqa: E402
+import road  # noqa: E402
 
 PORT = 8765
+API = {"/api/buses": buses.respond, "/api/road": road.respond}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -20,7 +23,8 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=str(ROOT / "docs"), **kw)
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/api/buses":
+        respond = API.get(self.path.split("?")[0])
+        if respond:
             status, headers, body = respond(self.path)
             self.send_response(status)
             for k, v in headers.items():
@@ -40,7 +44,7 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # args[0] is the request line for access logs, but an HTTPStatus for errors
         first = str(args[0]) if args else ""
-        if "/api/" in first or fmt.startswith("code"):
+        if ("/api/" in first and "/api/road" not in first) or fmt.startswith("code"):
             super().log_message(fmt, *args)
 
 

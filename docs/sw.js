@@ -1,5 +1,5 @@
 // Service worker: lets the app open offline / instantly. Live bus data always comes from the network.
-const CACHE = "bus-v2";
+const CACHE = "bus-v3";
 const SHELL = [
   "./",
   "index.html",
