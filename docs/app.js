@@ -157,15 +157,15 @@ function distanceText(b) {
     if (Math.abs(ahead) < 0.5) return "<b>बस आपके पास ही है</b>";
     if (ahead > 0) {
       const mins = Math.round((ahead / AVG_KMPH) * 60);
-      return `<b>सड़क से ${fmtKm(ahead)} दूर</b> · लगभग ${eta(mins)} तक आपके पास (${mins < 60 ? `${mins} मिनट` : `${Math.floor(mins / 60)} घंटा ${mins % 60} मिनट`})`;
+      return `<b>आपसे ${fmtKm(ahead)} दूर</b> (सड़क के रास्ते) · लगभग ${eta(mins)} तक आपके पास (${mins < 60 ? `${mins} मिनट` : `${Math.floor(mins / 60)} घंटा ${mins % 60} मिनट`})`;
     }
-    return `बस आपसे आगे निकल चुकी है · सड़क से ${fmtKm(-ahead)} आगे`;
+    return `बस आपसे आगे निकल चुकी है · अब आपसे ${fmtKm(-ahead)} आगे`;
   }
   // Off the bus's road: ask the server for the driving distance (OpenStreetMap routing)
   const rd = roadFor(b);
   if (rd?.result) {
     const m = rd.result.durationMin;
-    return `<b>सड़क से ${fmtKm(rd.result.distanceKm)} दूर</b> · गाड़ी से लगभग ${m < 60 ? `${m} मिनट` : `${Math.floor(m / 60)} घंटा ${m % 60} मिनट`}`;
+    return `<b>आपसे ${fmtKm(rd.result.distanceKm)} दूर</b> (सड़क के रास्ते) · गाड़ी से लगभग ${m < 60 ? `${m} मिनट` : `${Math.floor(m / 60)} घंटा ${m % 60} मिनट`}`;
   }
   if (rd?.pending) return `<b>आपसे ${fmtKm(straight)} दूर</b> (सीधी दूरी) · सड़क की दूरी निकाली जा रही है…`;
   return `<b>आपसे ${fmtKm(straight)} दूर</b> (सीधी दूरी)`;
