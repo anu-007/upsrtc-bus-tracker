@@ -45,13 +45,20 @@ TERMINALS.forEach((s) =>
 
 // Road shapes. Also kept (with distances along each road) to measure bus-to-me distance.
 let routes = {};
+const routeLayers = {};
+const ROUTE_STYLE = {
+  normal: { color: "#6b7280", weight: 4, opacity: 0.35 },
+  selected: { color: "#c2410c", weight: 4, opacity: 0.3 },  // the selected bus's road
+  faded: { color: "#6b7280", weight: 3, opacity: 0.12 },    // the other road
+};
+let aheadLine = null; // bold line: selected bus -> its destination
 const toXY = (lat, lng, lat0) => [lng * 111.32 * Math.cos((lat0 * Math.PI) / 180), lat * 110.57];
 
 fetch("routes.json")
   .then((r) => (r.ok ? r.json() : {}))
   .then((data) => {
     for (const [key, route] of Object.entries(data)) {
-      L.polyline(route.line, { color: "#6b7280", weight: 4, opacity: 0.35 }).addTo(map);
+      routeLayers[key] = L.polyline(route.line, ROUTE_STYLE.normal).addTo(map);
       const lat0 = route.line[0][0];
       const pts = route.line.map(([a, b]) => toXY(a, b, lat0));
       const cum = [0];
@@ -95,12 +102,13 @@ map.setView([26.92, 80.23], 9);
 fitAll();
 new ResizeObserver(() => (selected ? map.invalidateSize() : fitAll())).observe(document.getElementById("map"));
 
-const icon = (b, on) => {
-  const size = on ? 34 : 26;
-  const bg = on ? "#c2410c" : b.moving ? "#15803d" : "#b45309";
+// on: the selected bus; dim: another bus while one is selected
+const icon = (b, on, dim) => {
+  const size = on ? 34 : dim ? 20 : 26;
+  const bg = on ? "#c2410c" : dim ? "#9ca3af" : b.moving ? "#15803d" : "#b45309";
   return L.divIcon({
     className: "",
-    html: `<div style="background:${bg};color:#fff;border:2px solid #fff;border-radius:50%;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:${on ? 17 : 13}px;box-shadow:0 1px 4px rgba(0,0,0,.4)">🚌</div>`,
+    html: `<div style="background:${bg};color:#fff;border:2px solid #fff;border-radius:50%;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:${on ? 17 : dim ? 10 : 13}px;box-shadow:0 1px 4px rgba(0,0,0,${dim ? 0.15 : 0.4});opacity:${dim ? 0.55 : 1};filter:${dim ? "grayscale(1)" : "none"}">🚌</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
@@ -268,14 +276,48 @@ function drawMe() {
     if (!meLine) meLine = L.polyline(pts, { color: "#2563eb", weight: 3, opacity: 0.8 }).addTo(map);
     meLine.setLatLngs(road || pts);
     meLine.setStyle({ dashArray: road ? null : "6 6", weight: road ? 4 : 2 });
-    if (fitBusAndMe) {
-      fitBusAndMe = false;
-      map.fitBounds(pts, { padding: [60, 60], maxZoom: 14 });
-    }
   } else if (meLine) {
     map.removeLayer(meLine);
     meLine = null;
   }
+  if (fitBusAndMe && b) {
+    fitBusAndMe = false;
+    fitSelected(b);
+  }
+}
+
+// --- selected bus: its road, the stretch still ahead, and zoom ---------------
+// Points from the bus along its road to where it's going (Hardoi or Kanpur)
+function aheadPath(b) {
+  const r = routes[b.route];
+  if (!r) return [[b.lat, b.lng]];
+  const along = b.fromKanpurKm ?? projectOn(b.route, b.lat, b.lng)?.alongKm ?? 0;
+  const toHardoi = data?.dir !== "to-kanpur";
+  const rest = r.line.filter((_, i) => (toHardoi ? r.cum[i] > along : r.cum[i] < along));
+  return [[b.lat, b.lng], ...(toHardoi ? rest : rest.reverse())];
+}
+
+function drawSelection() {
+  const b = (data?.buses || []).find((x) => x.number === selected);
+  for (const [key, layer] of Object.entries(routeLayers)) {
+    layer.setStyle(!b ? ROUTE_STYLE.normal : key === b.route ? ROUTE_STYLE.selected : ROUTE_STYLE.faded);
+  }
+  if (b && routes[b.route]) {
+    const path = aheadPath(b);
+    if (!aheadLine) aheadLine = L.polyline(path, { color: "#c2410c", weight: 6, opacity: 0.85, lineCap: "round" }).addTo(map);
+    aheadLine.setLatLngs(path);
+  } else if (aheadLine) {
+    map.removeLayer(aheadLine);
+    aheadLine = null;
+  }
+}
+
+// Zoom to the selected bus's remaining route (and to me, if my location is known)
+function fitSelected(b) {
+  const pts = aheadPath(b);
+  if (me) pts.push([me.lat, me.lng]);
+  if (pts.length < 2) return map.setView([b.lat, b.lng], 13, { animate: true });
+  map.fitBounds(pts, { padding: [40, 40], maxZoom: 14, animate: true });
 }
 
 // --- render ------------------------------------------------------------------
@@ -337,14 +379,16 @@ function render() {
   listEl.innerHTML = html;
 
   const seen = new Set();
+  const anySelected = buses.some((x) => x.number === selected);
   for (const b of buses) {
     seen.add(b.number);
     const on = b.number === selected;
+    const dim = anySelected && !on;
     if (!markers[b.number]) markers[b.number] = L.marker([b.lat, b.lng]).addTo(map).on("click", () => select(b.number));
     markers[b.number]
       .setLatLng([b.lat, b.lng])
-      .setIcon(icon(b, on))
-      .setZIndexOffset(on ? 1000 : 0)
+      .setIcon(icon(b, on, dim))
+      .setZIndexOffset(on ? 1000 : dim ? -1000 : 0)
       .bindTooltip(`${b.number} · ${to} ${b.remainingKm} किमी`);
   }
   for (const id of Object.keys(markers)) {
@@ -353,17 +397,27 @@ function render() {
       delete markers[id];
     }
   }
+  drawSelection();
   drawMe();
 }
 
+// Tap a bus to focus on it; tap it again (or empty map) to see all buses
 function select(num) {
+  if (num === selected) return deselect();
   selected = num;
-  if (me) fitBusAndMe = true;
+  fitBusAndMe = true; // drawMe() zooms to the bus's route (and me) after rendering
   render();
-  if (me) return; // render() already zoomed to show the bus and me
-  const b = (data?.buses || []).find((x) => x.number === num);
-  if (b) map.setView([b.lat, b.lng], 13, { animate: true });
+  listEl.querySelector(".bus.on")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
+
+function deselect() {
+  if (!selected) return;
+  selected = null;
+  render();
+  fitAll();
+}
+
+map.on("click", deselect);
 
 // --- data --------------------------------------------------------------------
 async function refresh() {
@@ -376,9 +430,7 @@ async function refresh() {
     data = body;
     const live = data.gpsAvailable !== false;
     statusEl.innerHTML = `${live ? "<b>● लाइव</b>" : '<b class="down">● लाइव लोकेशन बंद</b>'} · अपडेट ${clock12(new Date())}`;
-    render();
-    const b = (data.buses || []).find((x) => x.number === selected);
-    if (b) map.panTo([b.lat, b.lng], { animate: true });
+    render(); // keeps the current view; the selected bus moves along its highlighted route
   } catch (err) {
     if (id !== requestId) return;
     console.warn("Bus data failed:", err);
@@ -399,6 +451,8 @@ function setDir(next) {
     map.removeLayer(markers[id]);
     delete markers[id];
   }
+  drawSelection(); // clear the old highlight
+  drawMe();
   listEl.innerHTML = `<div class="note">लोड हो रहा है…</div>`;
   fitAll();
   refresh();
