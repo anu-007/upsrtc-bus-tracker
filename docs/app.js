@@ -23,6 +23,12 @@ let showAllTimes = false;
 let requestId = 0;
 const markers = {};
 
+// My location (only kept in this browser, never sent anywhere)
+let me = null;            // { lat, lng, acc }
+let locState = "off";     // off | asking | on | denied | error | unsupported
+let locWatch = null;
+let fitBusAndMe = false;  // zoom to show bus + me once, after a fresh location
+
 // --- map ---------------------------------------------------------------------
 const map = L.map("map", { zoomControl: false });
 L.control.zoom({ position: "topright", zoomInTitle: "ज़ूम इन", zoomOutTitle: "ज़ूम आउट" }).addTo(map);
@@ -37,14 +43,49 @@ TERMINALS.forEach((s) =>
     .addTo(map)
 );
 
+// Road shapes. Also kept (with distances along each road) to measure bus-to-me distance.
+let routes = {};
+const toXY = (lat, lng, lat0) => [lng * 111.32 * Math.cos((lat0 * Math.PI) / 180), lat * 110.57];
+
 fetch("routes.json")
   .then((r) => (r.ok ? r.json() : {}))
-  .then((routes) => {
-    for (const route of Object.values(routes)) {
+  .then((data) => {
+    for (const [key, route] of Object.entries(data)) {
       L.polyline(route.line, { color: "#6b7280", weight: 4, opacity: 0.35 }).addTo(map);
+      const lat0 = route.line[0][0];
+      const pts = route.line.map(([a, b]) => toXY(a, b, lat0));
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      routes[key] = { ...route, lat0, pts, cum };
     }
+    render();
   })
   .catch(() => {});
+
+// Nearest point on a road -> { distKm from the road, alongKm from Kanpur }
+function projectOn(routeKey, lat, lng) {
+  const r = routes[routeKey];
+  if (!r) return null;
+  const [px, py] = toXY(lat, lng, r.lat0);
+  let best = null;
+  for (let i = 0; i < r.pts.length - 1; i++) {
+    const [ax, ay] = r.pts[i];
+    const [bx, by] = r.pts[i + 1];
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy || 1e-9;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+    const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    if (!best || d < best.distKm) best = { distKm: d, alongKm: r.cum[i] + t * Math.sqrt(len2) };
+  }
+  return best;
+}
+
+function straightKm(a, b) {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
 
 const fitAll = () => {
   map.invalidateSize();
@@ -97,6 +138,100 @@ function busType(t) {
   return hit ? t.replace(hit[0], hit[1]) : t;
 }
 
+// --- distance from me --------------------------------------------------------
+const AVG_KMPH = 38;
+const ON_ROAD_KM = 2.5;
+
+function distanceText(b) {
+  if (locState === "unsupported") return "यह फ़ोन/ब्राउज़र लोकेशन नहीं देता।";
+  if (locState === "denied") return "लोकेशन की अनुमति नहीं मिली। ब्राउज़र की सेटिंग में इस साइट को लोकेशन की अनुमति दें।";
+  if (locState === "error") return `आपकी लोकेशन नहीं मिल पाई। <button class="mine-btn" data-locate>फिर कोशिश करें</button>`;
+  if (locState === "asking" || !me) return "आपकी लोकेशन ली जा रही है…";
+
+  const straight = straightKm(me, b);
+  const onRoad = b.fromKanpurKm != null && projectOn(b.route, me.lat, me.lng);
+  if (onRoad && onRoad.distKm <= ON_ROAD_KM) {
+    // I'm on the bus's road: measure along the road, in the bus's direction of travel
+    const sign = data.dir === "to-kanpur" ? -1 : 1;
+    const ahead = (onRoad.alongKm - b.fromKanpurKm) * sign; // >0: bus still coming to me
+    if (Math.abs(ahead) < 0.5) return "<b>बस आपके पास ही है</b>";
+    if (ahead > 0) {
+      const mins = Math.round((ahead / AVG_KMPH) * 60);
+      return `<b>सड़क से ${fmtKm(ahead)} दूर</b> · लगभग ${eta(mins)} तक आपके पास (${mins < 60 ? `${mins} मिनट` : `${Math.floor(mins / 60)} घंटा ${mins % 60} मिनट`})`;
+    }
+    return `बस आपसे आगे निकल चुकी है · सड़क से ${fmtKm(-ahead)} आगे`;
+  }
+  return `<b>आपसे ${fmtKm(straight)} दूर</b> (सीधी दूरी)`;
+}
+
+const fmtKm = (km) => (km < 1 ? `${Math.round(km * 1000)} मीटर` : `${km < 10 ? km.toFixed(1) : Math.round(km)} किमी`);
+
+function startLocating() {
+  if (!("geolocation" in navigator)) {
+    locState = "unsupported";
+    return render();
+  }
+  if (locWatch != null) return;
+  locState = "asking";
+  render();
+  locWatch = navigator.geolocation.watchPosition(
+    (pos) => {
+      const first = !me;
+      me = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
+      locState = "on";
+      try { localStorage.setItem("locOn", "1"); } catch {}
+      if (first) fitBusAndMe = true;
+      render();
+    },
+    (err) => {
+      navigator.geolocation.clearWatch(locWatch);
+      locWatch = null;
+      locState = err.code === err.PERMISSION_DENIED ? "denied" : "error";
+      if (locState === "denied") try { localStorage.removeItem("locOn"); } catch {}
+      render();
+    },
+    { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 }
+  );
+}
+
+// If location was allowed before, start quietly (no prompt is shown when already granted)
+(async () => {
+  try {
+    if (localStorage.getItem("locOn") !== "1") return;
+    const p = await navigator.permissions?.query({ name: "geolocation" });
+    if (!p || p.state === "granted") startLocating();
+  } catch {}
+})();
+
+const meIcon = L.divIcon({
+  className: "",
+  html: '<div style="width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 2px rgba(37,99,235,.35),0 1px 4px rgba(0,0,0,.4)"></div>',
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
+});
+let meMarker = null;
+let meLine = null;
+
+function drawMe() {
+  const b = (data?.buses || []).find((x) => x.number === selected);
+  if (me) {
+    if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: meIcon, zIndexOffset: 2000 }).bindTooltip("आप यहाँ हैं").addTo(map);
+    meMarker.setLatLng([me.lat, me.lng]);
+  }
+  if (me && b) {
+    const pts = [[b.lat, b.lng], [me.lat, me.lng]];
+    if (!meLine) meLine = L.polyline(pts, { color: "#2563eb", weight: 2, dashArray: "6 6", opacity: 0.8 }).addTo(map);
+    meLine.setLatLngs(pts);
+    if (fitBusAndMe) {
+      fitBusAndMe = false;
+      map.fitBounds(pts, { padding: [60, 60], maxZoom: 14 });
+    }
+  } else if (meLine) {
+    map.removeLayer(meLine);
+    meLine = null;
+  }
+}
+
 // --- render ------------------------------------------------------------------
 function busRow(b) {
   const t = b.trip;
@@ -106,10 +241,11 @@ function busRow(b) {
   return `
     <div class="bus ${b.number === selected ? "on" : ""}" data-num="${esc(b.number)}">
       <div class="top"><span class="num">${esc(b.number)}</span><span class="left">${b.remainingKm} किमी · ~${eta(b.etaMin)}</span></div>
-      <div class="where"><span class="dot" style="background:${b.moving ? "#15803d" : "#b45309"}"></span>${b.moving ? `${b.speed} किमी/घंटा` : "रुकी हुई"} · ${esc(b.place)} के पास</div>
+      <div class="where"><span class="dot" style="background:${b.moving ? "#15803d" : "#b45309"}"></span>${b.moving ? `${b.speed} किमी/घंटा` : "रुकी हुई"} · ${esc(b.place)}</div>
       <div class="times">${times}</div>
       <div class="times">GPS ${ago(b.updatedAt)} · ${esc(b.via)}</div>
       <div class="bar"><div style="width:${Math.round(b.progress * 100)}%"></div></div>
+      ${b.number === selected ? `<div class="mine">📍 ${locState === "off" ? `<button class="mine-btn" data-locate>यह बस आपसे कितनी दूर है?</button>` : distanceText(b)}</div>` : ""}
     </div>`;
 }
 
@@ -171,11 +307,14 @@ function render() {
       delete markers[id];
     }
   }
+  drawMe();
 }
 
 function select(num) {
   selected = num;
+  if (me) fitBusAndMe = true;
   render();
+  if (me) return; // render() already zoomed to show the bus and me
   const b = (data?.buses || []).find((x) => x.number === num);
   if (b) map.setView([b.lat, b.lng], 13, { animate: true });
 }
@@ -223,6 +362,13 @@ function setDir(next) {
 tabs.forEach((t) => t.addEventListener("click", () => t.dataset.dir !== dir && setDir(t.dataset.dir)));
 
 listEl.addEventListener("click", (e) => {
+  if (e.target.closest("[data-locate]")) {
+    e.stopPropagation();
+    locState = "off";
+    fitBusAndMe = true;
+    startLocating();
+    return;
+  }
   if (e.target.closest("[data-toggle='times']")) {
     showAllTimes = !showAllTimes;
     render();

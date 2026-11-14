@@ -48,6 +48,7 @@ MAX_AGE_MIN = 20      # ignore GPS older than this
 KANPUR_ZONE_KM = 3    # this close to the Kanpur end = at the bus station
 HARDOI_ZONE_KM = 4    # this close to the Hardoi end = at the bus station
 MOVING_KMPH = 5
+JUNCTION_BUFFER_KM = 6  # Unnao / Bilhaur towns: other highways run through, so extend the shared stretch
 AVG_KMPH = 38         # for rough ETA (ordinary buses incl. stops)
 
 HEADERS = {
@@ -173,22 +174,27 @@ LNG_MIN = min(p[1] for r in ROUTES.values() for p in r["line"]) - 0.05
 LNG_MAX = max(p[1] for r in ROUTES.values() for p in r["line"]) + 0.05
 
 
+def project_on(key, lat, lng):
+    """Nearest point on one route -> (distance_km, progress_km_from_kanpur)."""
+    r = ROUTES[key]
+    p = _xy(lat, lng, r["_lat0"])
+    pts, cum = r["_pts"], r["_cum"]
+    best = None
+    for i in range(len(pts) - 1):
+        ax, ay = pts[i]
+        bx, by = pts[i + 1]
+        dx, dy = bx - ax, by - ay
+        seg2 = dx * dx + dy * dy or 1e-9
+        t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / seg2))
+        d = math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy))
+        if best is None or d < best[0]:
+            best = (d, cum[i] + t * math.sqrt(seg2))
+    return best
+
+
 def project(lat, lng):
     """Nearest point on any route -> (route_key, distance_km, progress_km_from_kanpur)."""
-    best = None
-    for key, r in ROUTES.items():
-        p = _xy(lat, lng, r["_lat0"])
-        pts, cum = r["_pts"], r["_cum"]
-        for i in range(len(pts) - 1):
-            ax, ay = pts[i]
-            bx, by = pts[i + 1]
-            dx, dy = bx - ax, by - ay
-            seg2 = dx * dx + dy * dy or 1e-9
-            t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / seg2))
-            d = math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy))
-            if best is None or d < best[1]:
-                best = (key, d, cum[i] + t * math.sqrt(seg2))
-    return best
+    return min(((key, *project_on(key, lat, lng)) for key in ROUTES), key=lambda x: x[1])
 
 
 def route_bearing(route, progress):
@@ -197,6 +203,35 @@ def route_bearing(route, progress):
     i = next((k for k in range(len(cum) - 1) if cum[k + 1] >= progress), len(cum) - 2)
     dx, dy = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
     return (math.degrees(math.atan2(dx, dy)) + 360) % 360
+
+
+# Towns along each road, for "near X" / "between X and Y" (UPSRTC's own place names
+# are sometimes wrong). Positions are measured along the road once at startup.
+_TOWN_COORDS = {
+    "कानपुर": (26.4499, 80.3319), "उन्नाव": (26.5393, 80.4878), "सफीपुर": (26.7330, 80.3426),
+    "बांगरमऊ": (26.8890, 80.2110), "मल्लावां": (27.0595, 80.1490), "हरदोई": (27.3965, 80.1310),
+    "चौबेपुर": (26.6260, 80.1990), "बिल्हौर": (26.8430, 80.0670), "बिलग्राम": (27.1750, 80.0330),
+}
+_ROUTE_TOWNS = {
+    "unnao": ["कानपुर", "उन्नाव", "सफीपुर", "बांगरमऊ", "मल्लावां", "हरदोई"],
+    "bilhaur": ["कानपुर", "चौबेपुर", "बिल्हौर", "बिलग्राम", "हरदोई"],
+}
+TOWNS_ALONG = {
+    key: sorted((project_on(key, *_TOWN_COORDS[n])[1], n) for n in names)
+    for key, names in _ROUTE_TOWNS.items() if key in ROUTES
+}
+
+
+def near_town(route, progress):
+    towns = TOWNS_ALONG.get(route) or []
+    for km, name in towns:
+        if abs(km - progress) <= 4:
+            return f"{name} के पास"
+    before = [n for km, n in towns if km < progress]
+    after = [n for km, n in towns if km > progress]
+    if before and after:
+        return f"{before[-1]} और {after[0]} के बीच"
+    return f"{(before or after)[-1 if before else 0]} के पास"
 
 
 def angle_diff(a, b):
@@ -331,18 +366,21 @@ def build(dir_key):
             # still at a bus station: show only if it's a listed bus pulling out
             if not (linked and sign == d["sign"] and speed >= MOVING_KMPH and travelled < remaining):
                 continue
-        if progress < route["sharedUntilKm"] and not linked:
+        if not linked and "expressway" in (g.get("zone_name") or "").lower():
+            continue  # Agra–Lucknow Expressway runs close to the Bilhaur road; not our buses
+        if progress < route["sharedUntilKm"] + JUNCTION_BUFFER_KM and not linked:
             continue  # this stretch is shared with other big routes; trust only listed buses
 
         buses.append({
             "number": reg,
             "lat": lat, "lng": lng,
-            "place": ", ".join((g.get("zone_name") or "").split(",")[:2]),
+            "place": near_town(key, progress),
             "speed": round(speed),
             "moving": speed >= MOVING_KMPH,
             "updatedAt": ts.isoformat(),
             "route": key,
             "via": route["name"],
+            "fromKanpurKm": round(progress, 2),   # position along the road, for distance-to-user
             "remainingKm": round(remaining),
             "progress": round(travelled / route["lengthKm"], 3),
             "etaMin": round(remaining / AVG_KMPH * 60),
