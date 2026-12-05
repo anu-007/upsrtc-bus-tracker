@@ -61,6 +61,36 @@
     .tt td:last-child { text-align: right; color: var(--muted); font-size: 12px; }
     .tt tr.past td { color: #b0b5bd; }
 
+    .row1 { display: flex; gap: 8px; align-items: center; max-width: 520px; }
+    .row1 .tabs { flex: 1; }
+    .icon-btn { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 10px; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); padding: 0; }
+    .icon-btn svg { width: 22px; height: 22px; }
+
+    .trip { display: flex; gap: 6px; align-items: center; margin-top: 8px; max-width: 520px; }
+    .trip input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; background: #fff; color: var(--text); }
+    .trip input:focus { outline: 2px solid #fdba74; border-color: var(--accent); }
+    .trip .swap, .trip .clear { flex: none; border: 0; background: #f1f2f4; border-radius: 8px; width: 32px; height: 34px; font-size: 15px; cursor: pointer; color: var(--muted); padding: 0; }
+    .trip .go { flex: none; border: 0; background: var(--accent); color: #fff; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .trip-msg { margin-top: 6px; font-size: 12px; color: #92400e; }
+    .trip-msg:empty { display: none; }
+    .stop-eta { font-size: 13px; margin-top: 4px; color: #166534; }
+    .stop-eta b { font-weight: 700; }
+
+    /* share / QR sheet */
+    #share { position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; padding: 16px; }
+    #share.show { display: flex; }
+    #share .box { background: var(--card); border-radius: 16px; padding: 18px; width: 100%; max-width: 340px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    #share h2 { margin: 0 0 4px; font-size: 17px; }
+    #share p { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+    #qr { width: 240px; height: 240px; margin: 0 auto; display: flex; align-items: center; justify-content: center; }
+    #qr img, #qr svg { width: 240px; height: 240px; image-rendering: pixelated; }
+    #share .url { font-size: 12px; color: var(--muted); word-break: break-all; margin: 10px 0; }
+    #share label { display: flex; gap: 6px; align-items: center; justify-content: center; font-size: 13px; margin-bottom: 10px; }
+    #share .btns { display: flex; gap: 8px; }
+    #share .btns button { flex: 1; border: 0; border-radius: 9px; padding: 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    #share .primary { background: var(--accent); color: #fff; }
+    #share .secondary { background: #f1f2f4; color: var(--text); }
+
     /* add-to-home-screen banner */
     #install { position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 1000; display: none;
       background: var(--card); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 12px 14px; gap: 12px; align-items: center; max-width: 460px; margin: 0 auto; }
@@ -81,10 +111,24 @@
 </head>
 <body>
   <header>
-    <div class="tabs">
-      <button class="tab" data-dir="to-hardoi">कानपुर → हरदोई</button>
-      <button class="tab" data-dir="to-kanpur">हरदोई → कानपुर</button>
+    <div class="row1">
+      <div class="tabs">
+        <button class="tab" data-dir="to-hardoi">कानपुर → हरदोई</button>
+        <button class="tab" data-dir="to-kanpur">हरदोई → कानपुर</button>
+      </div>
+      <button class="icon-btn" id="share-btn" aria-label="ऐप शेयर करें (QR कोड)" title="ऐप शेयर करें">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm10-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h2v2h-2v-2zm-6 4h2v2h-2v-2zm2 2h2v2h-2v-2zm4 0h2v2h-2v-2zm-2-2h2v2h-2v-2zm2 2v-2h2v2h-2z"/></svg>
+      </button>
     </div>
+    <form class="trip" id="trip" autocomplete="off">
+      <input id="trip-from" list="places" placeholder="कहाँ से (जैसे उन्नाव)" aria-label="कहाँ से" enterkeyhint="next" />
+      <button type="button" class="swap" id="trip-swap" aria-label="उलटें" title="उलटें">⇄</button>
+      <input id="trip-to" list="places" placeholder="कहाँ तक (जैसे मल्लावां)" aria-label="कहाँ तक" enterkeyhint="search" />
+      <button type="submit" class="go">खोजें</button>
+      <button type="button" class="clear" id="trip-clear" aria-label="हटाएँ" title="हटाएँ" hidden>×</button>
+    </form>
+    <datalist id="places"></datalist>
+    <div class="trip-msg" id="trip-msg"></div>
     <div class="status" id="status">लोड हो रहा है…</div>
   </header>
   <main>
@@ -97,6 +141,21 @@
     <div class="txt">होम स्क्रीन पर जोड़ें<small id="install-hint">ऐप की तरह एक टैप में खोलें</small></div>
     <button class="add" id="install-add">जोड़ें</button>
     <button class="close" id="install-close" aria-label="बंद करें">×</button>
+  </div>
+
+  <div id="share" role="dialog" aria-modal="true" aria-label="ऐप शेयर करें">
+    <div class="box">
+      <h2>ऐप शेयर करें</h2>
+      <p>दूसरे फ़ोन के कैमरे से यह QR कोड स्कैन करें</p>
+      <div id="qr">…</div>
+      <div class="url" id="share-url"></div>
+      <label id="share-trip-wrap" hidden><input type="checkbox" id="share-trip" /> <span id="share-trip-text"></span></label>
+      <div class="btns">
+        <button class="primary" id="share-send">शेयर करें</button>
+        <button class="secondary" id="share-copy">लिंक कॉपी करें</button>
+      </div>
+      <div class="btns" style="margin-top:8px"><button class="secondary" id="share-close">बंद करें</button></div>
+    </div>
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>

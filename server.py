@@ -12,10 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "api"))
 import buses  # noqa: E402
+import place  # noqa: E402
 import road  # noqa: E402
 
 PORT = 8765
-API = {"/api/buses": buses.respond, "/api/road": road.respond}
+API = {"/api/buses": buses.respond, "/api/road": road.respond, "/api/place": place.respond}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -44,7 +45,7 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # args[0] is the request line for access logs, but an HTTPStatus for errors
         first = str(args[0]) if args else ""
-        if ("/api/" in first and "/api/road" not in first) or fmt.startswith("code"):
+        if ("/api/" in first and "/api/road" not in first and "/api/place" not in first) or fmt.startswith("code"):
             super().log_message(fmt, *args)
 
 

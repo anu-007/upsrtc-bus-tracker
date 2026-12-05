@@ -9,6 +9,9 @@
     },
     "api/road.py": {
       "maxDuration": 30
+    },
+    "api/place.py": {
+      "maxDuration": 30
     }
   },
   "headers": [
