@@ -1071,7 +1071,7 @@ setInterval(() => loadedKey && refresh(), REFRESH_MS);
 })();
 
 // --- share: QR code + link -------------------------------------------------------
-const PUBLIC_URL = "https://kanpur-hardoi-bus.vercel.app/";
+const PUBLIC_URL = "https://upsrtc-bus-tracker.vercel.app/";
 const QR_SRC = "https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js";
 const QR_SRI = "sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1";
 let qrLib = null;

@@ -4,7 +4,7 @@ Live location, ETA and today's timetable for UPSRTC buses between any two stops,
 Type कहाँ से / कहाँ तक (Hindi city names, English UPSRTC stop names, or villages on the
 Kanpur–Hardoi roads). Installable as an app (PWA) on Android and iPhone.
 
-Live at **https://kanpur-hardoi-bus.vercel.app**
+Live at **https://upsrtc-bus-tracker.vercel.app**
 
 - **Site** (`docs/`) – static page (Vercel serves this folder; it also works on GitHub Pages).
 - **API** (`api/`) – small Python functions on Vercel that read UPSRTC's public Margdarshi portal.

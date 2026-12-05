@@ -16,7 +16,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 
 SEARCH_URL = "https://nominatim.openstreetmap.org/search"
-USER_AGENT = "kanpur-hardoi-bus/1.0 (+https://kanpur-hardoi-bus.vercel.app)"
+USER_AGENT = "upsrtc-bus-tracker/1.0 (+https://upsrtc-bus-tracker.vercel.app)"
 CACHE_TTL = 24 * 3600   # place locations don't change
 # Only search the area around the two roads
 VIEWBOX = "79.8,27.6,80.7,26.2"   # left,top,right,bottom (Kanpur-Hardoi roads)
