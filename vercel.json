@@ -17,6 +17,10 @@
       "maxDuration": 60,
       "includeFiles": "{api/_busdata.py,api/_network.py,api/place.py,docs/routes.json}"
     },
+    "api/route.py": {
+      "maxDuration": 30,
+      "includeFiles": "{api/_busdata.py,api/_network.py,api/place.py,docs/routes.json}"
+    },
     "api/stops.py": {
       "maxDuration": 30,
       "includeFiles": "{api/_busdata.py,api/_network.py,api/place.py,docs/routes.json}"

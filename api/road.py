@@ -1,4 +1,4 @@
-"""Vercel serverless function: GET /api/road?from=lat,lng&to=lat,lng
+"""Vercel serverless function: GET /api/road?from=lat,lng&to=lat,lng[&via=lat,lng]
 
 Driving distance/time between two points (the selected bus and the user) from
 OpenRouteService (OpenStreetMap data). Needs the ORS_API_KEY environment variable.
@@ -67,18 +67,19 @@ def _decode_polyline(s, precision=5):
     return coords
 
 
-def road(frm, to):
+def road(frm, to, via=None):
     key = os.environ.get("ORS_API_KEY")
     if not key:
         raise RuntimeError("ORS_API_KEY is not set")
-    cache_key = (frm, to)
+    cache_key = (frm, via, to)
+    points = [frm, via, to] if via else [frm, to]
     with _lock:
         hit = _cache.get(cache_key)
         if hit and time.time() - hit[0] < CACHE_TTL:
             return hit[1]
     body = json.dumps({
-        "coordinates": [[frm[1], frm[0]], [to[1], to[0]]],
-        "radiuses": [5000, 5000],          # snap to the nearest road even if a few km away
+        "coordinates": [[p[1], p[0]] for p in points],
+        "radiuses": [5000] * len(points),  # snap to the nearest road even if a few km away
         "instructions": False,
         "geometry_simplify": True,
     }).encode()
@@ -106,7 +107,8 @@ def respond(path):
     """Shared by Vercel and the local server: returns (status, headers, body bytes)."""
     q = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
     try:
-        status, payload = 200, road(_point(q.get("from", [""])[0]), _point(q.get("to", [""])[0]))
+        via = _point(q["via"][0]) if q.get("via") else None
+        status, payload = 200, road(_point(q.get("from", [""])[0]), _point(q.get("to", [""])[0]), via)
     except BadRequest as e:
         status, payload = 400, {"error": str(e)}
     except RuntimeError as e:

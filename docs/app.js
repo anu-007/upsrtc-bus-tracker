@@ -476,7 +476,6 @@ const meIcon = L.divIcon({
   iconAnchor: [8, 8],
 });
 let meMarker = null;
-let meLine = null;
 
 function drawMe() {
   const b = (data?.buses || []).find((x) => x.number === selected);
@@ -484,17 +483,7 @@ function drawMe() {
     if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: meIcon, zIndexOffset: 2000 }).bindTooltip("आप यहाँ हैं").addTo(map);
     meMarker.setLatLng([me.lat, me.lng]);
   }
-  if (me && b && b.lat != null) {
-    const pts = [[b.lat, b.lng], [me.lat, me.lng]];
-    // Draw the actual road path when we have one, else a dashed straight line
-    const road = roadInfo?.bus === b.number && roadInfo.result?.line?.length > 1 ? roadInfo.result.line : null;
-    if (!meLine) meLine = L.polyline(pts, { color: "#2563eb", weight: 3, opacity: 0.8 }).addTo(map);
-    meLine.setLatLngs(road || pts);
-    meLine.setStyle({ dashArray: road ? null : "6 6", weight: road ? 4 : 2 });
-  } else if (meLine) {
-    map.removeLayer(meLine);
-    meLine = null;
-  }
+  // (the map shows the selected bus's route; how far it is from me is in its card)
   if (fitBusAndMe && b) {
     fitBusAndMe = false;
     fitSelected(b);
@@ -512,8 +501,54 @@ function aheadPath(b) {
   return [[b.lat, b.lng], ...(toHardoi ? rest : rest.reverse())];
 }
 
+// Network mode: bus -> my stop -> where I'm going, along the roads (OpenStreetMap routing)
+const netRoads = new Map(); // bus number -> { at: {lat,lng}, line, pending }
+function netPath(b) {
+  const r = netRoads.get(b.number);
+  if (r?.line) return r.line.slice();
+  return [[b.lat, b.lng], trip?.from, trip?.to].filter((p) => p && (Array.isArray(p) || p.lat != null))
+    .map((p) => (Array.isArray(p) ? p : [p.lat, p.lng]));
+}
+async function fetchNetRoad(b) {
+  const a = trip?.from, z = trip?.to;
+  if (b.lat == null || !a || a.lat == null || !z || z.lat == null) return;
+  const old = netRoads.get(b.number);
+  if (old && (old.pending || straightKm(old.at, b) < 3)) return; // refetch only after the bus moves a bit
+  netRoads.set(b.number, { at: { lat: b.lat, lng: b.lng }, line: old?.line, pending: true });
+  const p = (x) => `${x.lat.toFixed(3)},${x.lng.toFixed(3)}`;
+  const via = b.distKm != null && b.distKm > 1 ? `&via=${p(a)}` : ""; // not yet at my stop: go via it
+  try {
+    const res = await fetch(`${API_BASE}/api/road?from=${p(b)}${via}&to=${p(z)}`);
+    const body = await res.json();
+    if (!res.ok || !(body.line?.length > 1)) throw new Error(body.error || res.status);
+    netRoads.set(b.number, { at: { lat: b.lat, lng: b.lng }, line: body.line });
+  } catch (e) {
+    console.warn("Bus route line failed:", e);
+    netRoads.set(b.number, { at: { lat: b.lat, lng: b.lng }, line: null });
+  }
+  if (selected === b.number) {
+    drawSelection();
+    if (fitAfterRoad === b.number) { fitAfterRoad = null; fitSelected(b); }
+  }
+}
+let fitAfterRoad = null;
+
 function drawSelection() {
   const b = (data?.buses || []).find((x) => x.number === selected);
+  if (data?.mode === "network") {
+    if (b && b.lat != null) {
+      fetchNetRoad(b);
+      const path = netPath(b);
+      if (!aheadLine) aheadLine = L.polyline(path, { color: "#c2410c", weight: 6, opacity: 0.85, lineCap: "round" }).addTo(map);
+      aheadLine.setLatLngs(path);
+      aheadLine.setStyle({ dashArray: netRoads.get(b.number)?.line ? null : "8 8" });
+    } else if (aheadLine) {
+      map.removeLayer(aheadLine);
+      aheadLine = null;
+    }
+    if (netLine) netLine.setStyle(b ? { opacity: 0.12 } : ROUTE_STYLE.normal);
+    return;
+  }
   for (const [key, layer] of Object.entries(routeLayers)) {
     layer.setStyle(!b ? ROUTE_STYLE.normal : key === b.route ? ROUTE_STYLE.selected : ROUTE_STYLE.faded);
   }
@@ -531,15 +566,12 @@ function drawSelection() {
 function fitSelected(b) {
   if (b.lat == null) return;
   if (data?.mode === "network") {
-    // the bus and the stop it's coming to (and me)
-    const pts = [[b.lat, b.lng]];
-    if (trip?.from?.lat != null) pts.push([trip.from.lat, trip.from.lng]);
-    if (me) pts.push([me.lat, me.lng]);
+    // the bus's way to my stop and on to where I'm going
+    const pts = netPath(b);
     if (pts.length < 2) return map.setView([b.lat, b.lng], 13, { animate: true });
     return map.fitBounds(pts, { padding: [40, 40], maxZoom: 14, animate: true });
   }
   const pts = aheadPath(b);
-  if (me) pts.push([me.lat, me.lng]);
   if (pts.length < 2) return map.setView([b.lat, b.lng], 13, { animate: true });
   map.fitBounds(pts, { padding: [40, 40], maxZoom: 14, animate: true });
 }
@@ -574,6 +606,57 @@ function busRow(b, m) {
     </div>`;
 }
 
+// All stops of the selected bus's trip (UPSRTC route timetable), cached per trip
+const routeStops = new Map(); // "line|trip" -> stops | "loading" | "error"
+function stopsFor(b) {
+  if (!b.line || !b.trip) return "error";
+  const k = `${b.line}|${b.trip}`;
+  if (!routeStops.has(k)) {
+    routeStops.set(k, "loading");
+    fetch(`${API_BASE}/api/route?line=${encodeURIComponent(b.line)}&trip=${encodeURIComponent(b.trip)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
+      .then((body) => routeStops.set(k, body.stops?.length ? body.stops : "error"))
+      .catch(() => routeStops.set(k, "error"))
+      .finally(() => selected === b.number && render());
+  }
+  return routeStops.get(k);
+}
+
+// The bus's route as a list of stops with expected times: UPSRTC's live ETA at my stop,
+// and the timetable's gaps between stops for the rest
+function routeList(b) {
+  const stops = stopsFor(b);
+  if (stops === "loading") return `<div class="route-box"><div class="route-note">बस का रास्ता लोड हो रहा है…</div></div>`;
+  if (stops === "error") return "";
+  const mins = [];
+  for (const st of stops) {
+    let m = st.sta ? Number(st.sta.slice(0, 2)) * 60 + Number(st.sta.slice(3, 5)) : null;
+    const prev = mins.filter((x) => x != null).at(-1);
+    if (m != null && prev != null) while (m < prev) m += 1440; // past midnight
+    mins.push(m);
+  }
+  const lc = (x) => x.toLowerCase();
+  let board = stops.findIndex((st) => st.code === b.boardCode);
+  if (board < 0) board = stops.findIndex((st) => lc(st.name) === lc(b.boardAt));
+  const alight = lc(b.alightAt || "");
+  const toName = lc(data.to?.name || "");
+  const dest = stops.findIndex((st, i) => i > board &&
+    (st.code === trip?.to?.stop?.id || (alight && lc(st.name) === alight) || (toName && lc(st.name).includes(toName))));
+  const etaAt = Date.now() + b.etaMin * 60000;
+  const when = (i) => (board >= 0 && mins[i] != null && mins[board] != null ? new Date(etaAt + (mins[i] - mins[board]) * 60000) : null);
+  const now = Date.now();
+  let next = stops.findIndex((_, i) => (when(i)?.getTime() ?? Infinity) >= now - 60000);
+  if (next < 0) next = stops.length - 1;
+  const items = stops.map((st, i) => {
+    const t = when(i);
+    const cls = [i < next ? "passed" : "", i === board ? "board" : "", i === dest ? "dest" : "", i === next ? "next" : ""].join(" ").trim();
+    const tag = i === board ? " <em>आप यहाँ से चढ़ें</em>" : i === dest ? " <em>यहाँ उतरें</em>" : "";
+    return `<li class="${cls}"><span>${esc(st.name)}${tag}</span><time>${t ? clock12(t) : fmt12(st.sta)}</time></li>`;
+  }).join("");
+  const now2 = next > 0 ? `अभी <b>${esc(stops[next - 1].name)}</b> और <b>${esc(stops[next].name)}</b> के बीच (अनुमान)` : `अभी <b>${esc(stops[0].name)}</b> से चलने वाली है`;
+  return `<div class="route-box"><div class="route-note">🛣️ बस का रास्ता · ${stops.length} स्टॉप · ${now2}</div><ol class="route" data-next="${next}">${items}</ol></div>`;
+}
+
 // Network mode: a bus on its way to "कहाँ से" (UPSRTC's live ETA there)
 const inMins = (m) => (m < 1 ? "पहुँच रही है" : m < 60 ? `${m} मिनट में` : `${Math.floor(m / 60)} घंटा ${m % 60} मिनट में`);
 function netBusRow(b) {
@@ -590,6 +673,7 @@ function netBusRow(b) {
       <div class="where">${where}</div>
       <div class="times">${esc(b.route)}${b.type ? ` · ${esc(busType(b.type))}` : ""}</div>
       <div class="times">${b.late ? "देर से चल रही" : "समय पर"} (समय सारणी: ${fmt12(b.scheduled)})${b.updatedAt ? ` · GPS ${ago(b.updatedAt)}` : ""}</div>
+      ${b.number === selected ? routeList(b) : ""}
       ${b.number === selected ? `<div class="mine">📍 ${locState === "off" ? `<button class="mine-btn" data-locate>यह बस आपसे कितनी दूर है?</button>` : distanceText(b)}</div>` : ""}
     </div>`;
 }
@@ -662,6 +746,9 @@ function renderNetwork() {
   html += `<div class="head">आज की समय सारणी · ${from} → ${to} (${(data.timetable || []).length})</div>`;
   html += timetableRows();
   listEl.innerHTML = html;
+  const ol = listEl.querySelector("ol.route");
+  const nx = ol?.children[Math.max(0, Number(ol.dataset.next) - 1)];
+  if (nx) ol.scrollTop = nx.offsetTop - 4; // (the list is the offset parent of its items)
   drawBuses(buses.filter((b) => b.lat != null), (b) => `${b.number} · ${from} ~${fmt12(b.eta)}`);
 }
 
@@ -694,6 +781,7 @@ function drawBuses(buses, tip) {
 function select(num) {
   if (num === selected) return deselect();
   selected = num;
+  fitAfterRoad = num; // zoom again once the road route arrives
   fitBusAndMe = true; // drawMe() zooms to the bus's route (and me) after rendering
   render();
   listEl.querySelector(".bus.on")?.scrollIntoView({ block: "nearest", behavior: "smooth" });

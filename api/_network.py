@@ -92,6 +92,22 @@ def coords(stop):
     return bd._cached(("coords", stop["id"]), COORD_TTL, load)
 
 
+def route_stops(line, trip):
+    """Every stop of one trip, in order: [{name, code, sta}] (UPSRTC route timetable)."""
+    def load():
+        rows = bd._fetch(f"{bd.BASE}/php/getRouteTimetable.php?" + urllib.parse.urlencode({"id": line}))
+        for r in rows if isinstance(rows, list) else []:
+            if r.get("vj_code") == trip:
+                times = r.get("stop_times") or {}
+                return [
+                    {"name": nice((v.get("stop_area_name") or "").strip()), "code": v.get("stop_area_code"),
+                     "sta": (v.get("sta") or "")[:5]}
+                    for _, v in sorted(times.items(), key=lambda kv: int(kv[0]))
+                ]
+        return []
+    return bd._cached(("route", line, trip), 24 * 3600, load)
+
+
 # --- helpers ----------------------------------------------------------------
 
 def km_between(a, b):
@@ -192,6 +208,10 @@ def build(frm, to):
                 "route": nice(t.get("route_desc") or row.get("route_desc")),
                 "type": (t.get("service_type_name") or row.get("service_type_name") or "").title(),
                 "boardAt": nice(stop["name"]),
+                "boardCode": stop["id"],
+                "alightAt": nice(row.get("to_stop_name")),
+                "line": row.get("line_name"),
+                "trip": t.get("vehicle_journey_code"),
                 "eta": bd.hhmm(eta),
                 "etaMin": max(0, round((eta - now).total_seconds() / 60)),
                 "scheduled": (t.get("sta") or "")[:5],

@@ -1,4 +1,4 @@
-"""Local dev server: serves the site in docs/ and the API (/api/buses, /api/trip, /api/stops, /api/road, /api/place).
+"""Local dev server: serves the site in docs/ and the API (/api/buses, /api/trip, /api/route, /api/stops, /api/road, /api/place).
 
 Run:  python3 server.py   then open http://localhost:8765
       (for road distances: ORS_API_KEY=... python3 server.py)
@@ -14,12 +14,14 @@ sys.path.insert(0, str(ROOT / "api"))
 import buses  # noqa: E402
 import place  # noqa: E402
 import road  # noqa: E402
+import route  # noqa: E402
 import stops  # noqa: E402
 import trip  # noqa: E402
 
 PORT = 8765
 API = {"/api/buses": buses.respond, "/api/road": road.respond, "/api/place": place.respond,
-       "/api/stops": stops.respond, "/api/trip": trip.respond}
+       "/api/stops": stops.respond, "/api/trip": trip.respond,
+       "/api/route": route.respond}
 
 
 class Handler(SimpleHTTPRequestHandler):
