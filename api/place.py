@@ -20,6 +20,14 @@ USER_AGENT = "kanpur-hardoi-bus/1.0 (+https://kanpur-hardoi-bus.vercel.app)"
 CACHE_TTL = 24 * 3600   # place locations don't change
 # Only search the area around the two roads
 VIEWBOX = "79.8,27.6,80.7,26.2"   # left,top,right,bottom
+# Keep places people would travel from/to; drop shops, cafes and the like
+KEEP = {
+    "place": None,                                   # city, town, village, hamlet, suburb...
+    "boundary": {"administrative"},
+    "railway": {"station", "halt"},
+    "highway": {"bus_stop"},
+    "amenity": {"bus_station"},
+}
 
 try:
     import certifi
@@ -45,7 +53,7 @@ def search(text):
     params = {
         "q": text,
         "format": "jsonv2",
-        "limit": 8,
+        "limit": 25,
         "countrycodes": "in",
         "viewbox": VIEWBOX,
         "bounded": 1,
@@ -67,7 +75,9 @@ def search(text):
         "label": p.get("display_name") or p.get("name") or text,
         "lat": round(float(p["lat"]), 5),
         "lng": round(float(p["lon"]), 5),
-    } for p in data]
+    } for p in data
+        if p.get("category") in KEEP and (KEEP[p["category"]] is None or p.get("type") in KEEP[p["category"]])
+    ][:8]
     with _lock:
         _cache[ck] = (time.time(), places)
         if len(_cache) > 1000:

@@ -121,9 +121,13 @@ function onRoads(p) {
     .map((x) => ({ key: x.key, km: x.hit.alongKm }));
 }
 
+// Places chosen from the suggestions (exact spot), by name
+const picked = new Map();
+
 async function resolvePlace(text) {
   const t = norm(text || "");
   if (!t) return null;
+  if (picked.has(t)) return picked.get(t);
   const town = TOWNS.find((x) => norm(x.name) === t || x.en === t) ||
     TOWNS.find((x) => norm(x.name).startsWith(t) || x.en.startsWith(t));
   if (town) return { name: town.name, lat: town.lat, lng: town.lng };
@@ -589,7 +593,6 @@ const fromIn = document.getElementById("trip-from");
 const toIn = document.getElementById("trip-to");
 const tripMsg = document.getElementById("trip-msg");
 const clearBtn = document.getElementById("trip-clear");
-document.getElementById("places").innerHTML = TOWNS.map((t) => `<option value="${t.name}">${t.en[0].toUpperCase() + t.en.slice(1)}</option>`).join("");
 
 async function applyTrip(fText, tText) {
   tripMsg.textContent = "";
@@ -616,6 +619,7 @@ async function applyTrip(fText, tText) {
   }
   tripMsg.textContent = "";
   trip = t;
+  for (const pl of [from, to]) if (pl) picked.set(norm(pl.name), pl); // remember exact spots for suggestions
   fromIn.value = from?.name || "";
   toIn.value = to?.name || "";
   clearBtn.hidden = fromIn.value === DEFAULT_TRIP[0] && toIn.value === DEFAULT_TRIP[1];
@@ -640,9 +644,194 @@ tripForm.addEventListener("submit", (e) => {
   e.preventDefault();
   applyTrip(fromIn.value, toIn.value);
 });
-fromIn.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !toIn.value.trim()) { e.preventDefault(); toIn.focus(); }
+
+// --- suggestions while typing ---------------------------------------------------
+// Towns show at once; villages come from OpenStreetMap (via /api/place) as you type.
+// Only places next to a bus road are suggested, with how far along the road they are.
+const suggestEl = document.getElementById("suggest");
+const headerEl = document.querySelector("header");
+const ROAD_HINT = { unnao: "उन्नाव वाला रास्ता", bilhaur: "बिल्हौर वाला रास्ता" };
+const villageCache = new Map(); // query -> [place] | "loading" | "error"
+let sugInput = null;  // the box the list belongs to
+let sugItems = [];    // places shown, in order
+let sugActive = -1;
+let sugTimer = null;
+
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+// Place already chosen in the other box (if we know exactly where it is)
+function otherPlace(input) {
+  const other = input === fromIn ? toIn : fromIn;
+  const t = norm(other.value || "");
+  if (!t) return null;
+  if (picked.has(t)) return picked.get(t);
+  const town = TOWNS.find((x) => norm(x.name) === t || x.en === t);
+  return town || null;
+}
+
+// "कानपुर से 45 किमी · उन्नाव वाला रास्ता", and whether a direct bus goes there from the other box
+function placeHint(p, other) {
+  const roads = onRoads(p);
+  if (!roads.length && Object.keys(routes).length) return null; // not on a bus road
+  const km = roads.length ? Math.round(Math.min(...roads.map((r) => r.km))) : null;
+  const parts = [];
+  if (km != null && km >= 3) parts.push(`कानपुर से ${km} किमी`);
+  if (roads.length) parts.push(roads.length > 1 ? "दोनों रास्ते" : ROAD_HINT[roads[0].key]);
+  let ok = true;
+  if (other && roads.length && straightKm(other, p) > 1) {
+    const o = onRoads(other);
+    ok = roads.some((r) => o.some((x) => x.key === r.key));
+    if (!ok) parts.push(`${other.name} से सीधी बस नहीं`);
+  }
+  return { text: parts.join(" · "), ok };
+}
+
+// Short area name from OpenStreetMap's long label, e.g. "सफीपुर, उन्नाव"
+function areaOf(v) {
+  const skip = /^(भारत|india|उत्तर प्रदेश|uttar pradesh|\d+)$/i;
+  return (v.label || "").split(",").map((x) => x.trim()).slice(1).filter((x) => x && !skip.test(x) && x !== v.name).slice(-2).join(", ");
+}
+
+function showSuggest(input) {
+  sugInput = input;
+  const q = norm(input.value || "");
+  const exactTown = TOWNS.some((t) => norm(t.name) === q || t.en === q);
+  if (q.length >= 3 && !exactTown && !villageCache.has(q)) fetchVillages(q);
+  const other = otherPlace(input);
+  const reachable = (p) => (placeHint(p, other)?.ok ? 1 : 0);
+  const towns = TOWNS.filter((t) => !q || exactTown || norm(t.name).includes(q) || t.en.includes(q))
+    .sort((x, y) => reachable(y) - reachable(x)); // places with no direct bus go last
+  const vill = q.length >= 3 && !exactTown ? villageCache.get(q) : null;
+  const villages = Array.isArray(vill)
+    ? vill.filter((v) => !TOWNS.some((t) => t.name === v.name) && onRoads(v).length)
+        .filter((v, i, a) => a.findIndex((x) => x.name === v.name) === i)
+        .slice(0, 6)
+    : [];
+
+  sugItems = [];
+  let html = "";
+  const row = (p, title, sub) => {
+    const h = placeHint(p, other);
+    if (!h) return "";
+    sugItems.push(p);
+    const i = sugItems.length - 1;
+    return `<li role="option" id="sug-${i}" data-i="${i}" class="${h.ok ? "" : "off"}"><span class="nm">${title}</span>${sub ? `<small>${esc(sub)}</small>` : ""}${h.text ? `<small>${esc(h.text)}</small>` : ""}</li>`;
+  };
+  if (towns.length) {
+    html += towns.map((t) => row(t, `${esc(t.name)}<span class="en">${cap(t.en)}</span>`, "")).join("");
+  }
+  if (villages.length) {
+    html += `<li class="group">गाँव / जगहें</li>`;
+    html += villages.map((v) => row(v, esc(v.name), areaOf(v))).join("");
+  }
+  if (vill === "loading") html += `<li class="info">गाँव ढूँढ रहे हैं…</li>`;
+  else if (q.length >= 3 && !exactTown && !sugItems.length && (Array.isArray(vill) || vill === "error")) {
+    html += `<li class="info">${vill === "error" ? "अभी गाँव नहीं ढूँढ पाए।" : "बस के रास्ते पर इस नाम की जगह नहीं मिली।"} पूरा नाम लिखें या पास के कस्बे का नाम।</li>`;
+  } else if (q.length > 0 && q.length < 3 && !towns.length) {
+    html += `<li class="info">गाँव का नाम पूरा लिखें…</li>`;
+  }
+
+  sugActive = sugItems.length && q && !exactTown ? 0 : -1;
+  suggestEl.innerHTML = html;
+  if (!html) return hideSuggest();
+  // place the list right under the search boxes
+  const form = tripForm.getBoundingClientRect();
+  const head = headerEl.getBoundingClientRect();
+  Object.assign(suggestEl.style, { left: `${form.left - head.left}px`, top: `${form.bottom - head.top + 4}px`, width: `${form.width}px` });
+  suggestEl.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  markActive();
+}
+
+function hideSuggest() {
+  suggestEl.hidden = true;
+  fromIn.setAttribute("aria-expanded", "false");
+  toIn.setAttribute("aria-expanded", "false");
+  sugActive = -1;
+}
+
+function markActive() {
+  suggestEl.querySelectorAll("li[data-i]").forEach((li) => li.classList.toggle("on", Number(li.dataset.i) === sugActive));
+  const on = suggestEl.querySelector("li.on");
+  sugInput?.setAttribute("aria-activedescendant", on ? on.id : "");
+  on?.scrollIntoView({ block: "nearest" });
+}
+
+let sugPending = null;
+function fetchVillages(q) {
+  clearTimeout(sugTimer);
+  if (sugPending && villageCache.get(sugPending) === "loading") villageCache.delete(sugPending); // superseded
+  sugPending = q;
+  villageCache.set(q, "loading"); // shows "ढूँढ रहे हैं…" straight away
+  sugTimer = setTimeout(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/place?q=${encodeURIComponent(q)}`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || res.status);
+      villageCache.set(q, body.places || []);
+    } catch (e) {
+      console.warn("Place suggestions failed:", e);
+      villageCache.set(q, "error");
+    }
+    refreshSuggest(q);
+    if (villageCache.get(q) === "error") villageCache.delete(q); // try again next time
+  }, 400); // wait until typing pauses
+}
+
+// Redraw if the box still shows the text these results are for
+function refreshSuggest(q) {
+  if (sugInput && document.activeElement === sugInput && norm(sugInput.value) === q) showSuggest(sugInput);
+}
+
+function choose(i) {
+  const p = sugItems[i];
+  const input = sugInput;
+  if (!p || !input) return;
+  const place = { name: p.name, lat: p.lat, lng: p.lng };
+  picked.set(norm(place.name), place);
+  input.value = place.name;
+  hideSuggest();
+  const other = input === fromIn ? toIn : fromIn;
+  if (!other.value.trim()) other.focus();  // fill the other box next
+  else applyTrip(fromIn.value, toIn.value);
+}
+
+for (const input of [fromIn, toIn]) {
+  input.addEventListener("focus", () => {
+    input.select(); // typing replaces the old place
+    showSuggest(input);
+  });
+  input.addEventListener("input", () => showSuggest(input));
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (document.activeElement !== fromIn && document.activeElement !== toIn) hideSuggest();
+  }, 0));
+  input.addEventListener("keydown", (e) => {
+    const open = !suggestEl.hidden && sugInput === input;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!open) return showSuggest(input);
+      e.preventDefault();
+      const n = sugItems.length;
+      const down = e.key === "ArrowDown";
+      if (n) sugActive = sugActive < 0 ? (down ? 0 : n - 1) : (sugActive + (down ? 1 : n - 1)) % n;
+      markActive();
+    } else if (e.key === "Enter") {
+      if (open && sugActive >= 0) {
+        e.preventDefault();
+        choose(sugActive);
+      } else if (input === fromIn && !toIn.value.trim()) {
+        e.preventDefault();
+        toIn.focus();
+      } else hideSuggest();
+    } else if (e.key === "Escape") hideSuggest();
+  });
+}
+// pointerdown (not click) so the box doesn't lose focus first
+suggestEl.addEventListener("pointerdown", (e) => {
+  const li = e.target.closest("li[data-i]");
+  e.preventDefault();
+  if (li) choose(Number(li.dataset.i));
 });
+tripForm.addEventListener("submit", hideSuggest);
 document.getElementById("trip-swap").addEventListener("click", swapTrip);
 clearBtn.addEventListener("click", resetTrip);
 

@@ -23,7 +23,7 @@
     html, body { height: 100%; }
     body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
 
-    header { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top)); }
+    header { position: relative; background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top)); }
     .status { flex: 1; font-size: 12px; color: var(--muted); }
     .status b { color: var(--ok); font-weight: 600; }
     .status b.down { color: var(--warn); }
@@ -67,6 +67,20 @@
     .trip input:focus { outline: 2px solid #fdba74; border-color: var(--accent); }
     .trip .swap, .trip .clear { flex: none; border: 0; background: #f1f2f4; border-radius: 8px; width: 32px; height: 34px; font-size: 15px; cursor: pointer; color: var(--muted); padding: 0; }
     .trip .go { flex: none; border: 0; background: var(--accent); color: #fff; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    /* suggestions while typing */
+    #suggest { position: absolute; z-index: 1500; margin: 0; padding: 4px 0; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); max-height: 55vh; overflow-y: auto; }
+    #suggest[hidden] { display: none; }
+    #suggest li { padding: 9px 12px; cursor: pointer; line-height: 1.3; }
+    #suggest li.on, #suggest li:hover { background: var(--accent-soft); }
+    #suggest li .nm { font-size: 15px; font-weight: 600; }
+    #suggest li .en { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+    #suggest li small { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+    #suggest li.off .nm { color: var(--muted); }
+    #suggest li.off small { color: #b45309; }
+    #suggest li.info { cursor: default; font-size: 13px; color: var(--muted); }
+    #suggest li.info:hover { background: none; }
+    #suggest li.group { cursor: default; font-size: 11px; font-weight: 700; color: var(--muted); padding: 6px 12px 2px; }
+    #suggest li.group:hover { background: none; }
     .trip-msg { margin-top: 6px; font-size: 12px; color: #92400e; }
     .trip-msg:empty { display: none; }
     .stop-eta { font-size: 13px; margin-top: 4px; color: #166534; }
@@ -107,13 +121,13 @@
 <body>
   <header>
     <form class="trip" id="trip" autocomplete="off">
-      <input id="trip-from" list="places" placeholder="कहाँ से (जैसे उन्नाव)" aria-label="कहाँ से" enterkeyhint="next" />
+      <input id="trip-from" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false" placeholder="कहाँ से (जैसे उन्नाव)" aria-label="कहाँ से" enterkeyhint="next" />
       <button type="button" class="swap" id="trip-swap" aria-label="उलटें" title="उलटें">⇄</button>
-      <input id="trip-to" list="places" placeholder="कहाँ तक (जैसे मल्लावां)" aria-label="कहाँ तक" enterkeyhint="search" />
+      <input id="trip-to" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false" placeholder="कहाँ तक (जैसे मल्लावां)" aria-label="कहाँ तक" enterkeyhint="search" />
       <button type="submit" class="go">खोजें</button>
       <button type="button" class="clear" id="trip-clear" aria-label="कानपुर → हरदोई पर वापस जाएँ" title="कानपुर → हरदोई" hidden>×</button>
     </form>
-    <datalist id="places"></datalist>
+    <ul id="suggest" role="listbox" hidden></ul>
     <div class="trip-msg" id="trip-msg"></div>
     <div class="row1">
       <div class="status" id="status">लोड हो रहा है…</div>
