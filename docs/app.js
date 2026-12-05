@@ -10,12 +10,10 @@ const TERMINALS = [
 
 const listEl = document.getElementById("list");
 const statusEl = document.getElementById("status");
-const tabs = [...document.querySelectorAll(".tab")];
 
 // --- state -------------------------------------------------------------------
-let dir = "to-hardoi";
-try { dir = localStorage.getItem("dir") || dir; } catch {}
-if (location.hash === "#to-kanpur" || location.hash === "#to-hardoi") dir = location.hash.slice(1);
+// Direction comes from कहाँ से / कहाँ तक (default कानपुर → हरदोई)
+let dir = null;
 
 let data = null;
 let selected = null;
@@ -109,7 +107,8 @@ const TOWNS = [
   { name: "हरदोई", en: "hardoi", lat: 27.3965, lng: 80.131 },
 ];
 const PLACE_ROAD_KM = 4; // a town centre can be a little off the highway
-let trip = null;         // { from, to, routes: [{ key, fromKm, toKm }], dir }
+let trip = null;         // { from, to, routes: [{ key, fromKm, toKm }], dir, full }
+const DEFAULT_TRIP = ["कानपुर", "हरदोई"];
 let tripMarkers = [];
 
 const norm = (t) => t.normalize("NFC").trim().toLowerCase();
@@ -145,13 +144,23 @@ function buildTrip(from, to) {
     fromKm: fr ? fr.find((x) => x.key === key).km : null,
     toKm: tr ? tr.find((x) => x.key === key).km : null,
   }));
-  let d = dir;
+  const atKanpur = (p) => p && straightKm(p, TERMINALS[0]) < 3;
+  const atHardoi = (p) => p && straightKm(p, TERMINALS[1]) < 3;
+  let d = dir || "to-hardoi";
   if (from && to) {
     const diff = rs[0].toKm - rs[0].fromKm;
     if (Math.abs(diff) < 1) return { error: "कहाँ से और कहाँ तक, दोनों एक ही जगह हैं।" };
     d = diff > 0 ? "to-hardoi" : "to-kanpur";
+  } else if (atKanpur(from) || atHardoi(to)) d = "to-hardoi";
+  else if (atHardoi(from) || atKanpur(to)) d = "to-kanpur";
+  // Starting at a terminal / going to the end: no need to filter on that stop
+  const [start, end] = d === "to-hardoi" ? [atKanpur, atHardoi] : [atHardoi, atKanpur];
+  for (const r of rs) {
+    if (start(from)) r.fromKm = null;
+    if (end(to)) r.toKm = null;
   }
-  return { from, to, routes: rs, dir: d };
+  const full = rs.every((r) => r.fromKm == null && r.toKm == null); // whole Kanpur-Hardoi route
+  return { from, to, routes: rs, dir: d, full };
 }
 
 // Is this bus still coming to my stop (and not yet past where I'm going)?
@@ -478,14 +487,14 @@ function render() {
   const buses = matched.map(([b]) => b);
   const a = esc(trip?.from?.name || from);
   const z = esc(trip?.to?.name || to);
-  let html = trip
+  let html = trip && !trip.full
     ? `<div class="head">${a} → ${z} वाली बसें (${buses.length})</div>`
     : `<div class="head">${to} जा रही बसें (${buses.length})</div>`;
 
   if (data.gpsAvailable === false) {
     html += `<div class="note warn">अभी बसों की लाइव लोकेशन उपलब्ध नहीं है।</div>`;
   } else if (!buses.length) {
-    html += trip
+    html += trip && !trip.full
       ? `<div class="note">अभी कोई बस ${a} से ${z} की ओर आती नहीं दिख रही। नीचे समय सारणी देखें।</div>`
       : `<div class="note">अभी कोई बस ${to} की ओर नहीं जा रही है।</div>`;
   } else {
@@ -544,7 +553,7 @@ async function refresh() {
     const res = await fetch(`${API_BASE}/api/buses?dir=${dir}`, { cache: "no-store" });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `Server error ${res.status}`);
-    if (id !== requestId) return; // a newer request (e.g. tab switch) is in flight
+    if (id !== requestId) return; // a newer request (e.g. a new search) is in flight
     data = body;
     const live = data.gpsAvailable !== false;
     statusEl.innerHTML = `${live ? "<b>● लाइव</b>" : '<b class="down">● लाइव लोकेशन बंद</b>'} · अपडेट ${clock12(new Date())}`;
@@ -559,9 +568,6 @@ async function refresh() {
 
 function setDir(next) {
   dir = next;
-  try { localStorage.setItem("dir", dir); } catch {}
-  history.replaceState(null, "", `#${dir}`);
-  tabs.forEach((t) => t.classList.toggle("on", t.dataset.dir === dir));
   data = null;
   selected = null;
   showAllTimes = false;
@@ -577,12 +583,6 @@ function setDir(next) {
 }
 
 // --- events ------------------------------------------------------------------
-tabs.forEach((t) => t.addEventListener("click", () => {
-  if (t.dataset.dir === dir) return;
-  if (trip?.from && trip?.to) return swapTrip(); // return journey: swap कहाँ से / कहाँ तक
-  setDir(t.dataset.dir);
-}));
-
 // --- search form ---------------------------------------------------------------
 const tripForm = document.getElementById("trip");
 const fromIn = document.getElementById("trip-from");
@@ -593,7 +593,7 @@ document.getElementById("places").innerHTML = TOWNS.map((t) => `<option value="$
 
 async function applyTrip(fText, tText) {
   tripMsg.textContent = "";
-  if (!fText.trim() && !tText.trim()) return clearTrip();
+  if (!fText.trim() && !tText.trim()) return resetTrip();
   await routesReady;
   tripMsg.textContent = "जगह ढूँढी जा रही है…";
   let from, to;
@@ -602,45 +602,38 @@ async function applyTrip(fText, tText) {
   } catch (e) {
     console.warn("Place search failed:", e);
     tripMsg.textContent = `जगह नहीं ढूँढ पाए। पास के कस्बे का नाम लिखें, जैसे ${TOWNS.slice(1, 5).map((t) => t.name).join(", ")}`;
-    return;
+    return false;
   }
   const bad = [from, to].find((p) => p?.notFound);
   if (bad) {
     tripMsg.textContent = `“${bad.notFound}” इन बसों के रास्ते पर नहीं मिला। पास के कस्बे का नाम लिखें: ${TOWNS.map((t) => t.name).join(", ")}`;
-    return;
+    return false;
   }
   const t = buildTrip(from, to);
   if (t.error) {
     tripMsg.textContent = t.error;
-    return;
+    return false;
   }
   tripMsg.textContent = "";
   trip = t;
   fromIn.value = from?.name || "";
   toIn.value = to?.name || "";
-  clearBtn.hidden = false;
+  clearBtn.hidden = fromIn.value === DEFAULT_TRIP[0] && toIn.value === DEFAULT_TRIP[1];
   try { localStorage.setItem("trip", JSON.stringify([fromIn.value, toIn.value])); } catch {}
   document.activeElement?.blur?.(); // hide the phone keyboard
   drawTripStops();
   selected = null;
   if (trip.dir !== dir) setDir(trip.dir);
   else { render(); fitAll(); }
+  return true;
 }
 
-function clearTrip() {
-  trip = null;
-  fromIn.value = toIn.value = "";
-  tripMsg.textContent = "";
-  clearBtn.hidden = true;
-  try { localStorage.removeItem("trip"); } catch {}
-  drawTripStops();
-  render();
-  fitAll();
-}
+// × : back to the whole route, कानपुर → हरदोई
+const resetTrip = () => applyTrip(...DEFAULT_TRIP);
 
 function swapTrip() {
   [fromIn.value, toIn.value] = [toIn.value, fromIn.value];
-  if (trip) applyTrip(fromIn.value, toIn.value);
+  applyTrip(fromIn.value, toIn.value);
 }
 
 tripForm.addEventListener("submit", (e) => {
@@ -651,7 +644,7 @@ fromIn.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !toIn.value.trim()) { e.preventDefault(); toIn.focus(); }
 });
 document.getElementById("trip-swap").addEventListener("click", swapTrip);
-clearBtn.addEventListener("click", clearTrip);
+clearBtn.addEventListener("click", resetTrip);
 
 listEl.addEventListener("click", (e) => {
   if (e.target.closest("[data-locate]")) {
@@ -670,17 +663,21 @@ listEl.addEventListener("click", (e) => {
   if (row) select(row.dataset.num);
 });
 
-setDir(dir);
-setInterval(refresh, REFRESH_MS);
+setInterval(() => dir && refresh(), REFRESH_MS);
 
-(function restoreTrip() {
+// Start with: a shared link (?from=&to=), else the last search, else कानपुर → हरदोई.
+// Old links ending in #to-kanpur open हरदोई → कानपुर.
+(async function restoreTrip() {
   const q = new URLSearchParams(location.search);
-  let saved = [q.get("from") || "", q.get("to") || ""];
-  if (q.has("from") || q.has("to")) history.replaceState(null, "", location.pathname + location.hash);
+  let saved = location.hash === "#to-kanpur" ? [...DEFAULT_TRIP].reverse() : DEFAULT_TRIP;
+  if (q.has("from") || q.has("to")) saved = [q.get("from") || "", q.get("to") || ""];
   else try { saved = JSON.parse(localStorage.getItem("trip")) || saved; } catch {}
-  if (saved[0] || saved[1]) {
-    [fromIn.value, toIn.value] = saved;
-    applyTrip(saved[0], saved[1]);
+  history.replaceState(null, "", location.pathname);
+  [fromIn.value, toIn.value] = saved;
+  if (!(await applyTrip(saved[0], saved[1]))) {
+    const msg = tripMsg.textContent;
+    await resetTrip();
+    tripMsg.textContent = msg; // say why the saved search didn't work
   }
 })();
 
@@ -761,7 +758,7 @@ const loadQr = () => (qrLib ||= new Promise((ok, fail) => {
     navigator.share({ title: "कानपुर ⇄ हरदोई बस", text: "UPSRTC बसों की लाइव लोकेशन", url: url() }).catch(() => {})
   );
 })();
-document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && refresh());
+document.addEventListener("visibilitychange", () => dir && document.visibilityState === "visible" && refresh());
 
 // --- PWA: offline shell + "add to home screen" prompt -------------------------
 if ("serviceWorker" in navigator && location.protocol === "https:") {

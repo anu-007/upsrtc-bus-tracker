@@ -24,10 +24,7 @@
     body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
 
     header { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top)); }
-    .tabs { display: flex; gap: 6px; background: #f1f2f4; padding: 4px; border-radius: 10px; max-width: 420px; }
-    .tab { flex: 1; border: 0; background: transparent; padding: 9px 10px; border-radius: 7px; font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); cursor: pointer; }
-    .tab.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-    .status { margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .status { flex: 1; font-size: 12px; color: var(--muted); }
     .status b { color: var(--ok); font-weight: 600; }
     .status b.down { color: var(--warn); }
 
@@ -61,12 +58,11 @@
     .tt td:last-child { text-align: right; color: var(--muted); font-size: 12px; }
     .tt tr.past td { color: #b0b5bd; }
 
-    .row1 { display: flex; gap: 8px; align-items: center; max-width: 520px; }
-    .row1 .tabs { flex: 1; }
-    .icon-btn { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 10px; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); padding: 0; }
+    .row1 { display: flex; gap: 8px; align-items: center; margin-top: 8px; max-width: 520px; }
+    .icon-btn { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 10px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); padding: 0; }
     .icon-btn svg { width: 22px; height: 22px; }
 
-    .trip { display: flex; gap: 6px; align-items: center; margin-top: 8px; max-width: 520px; }
+    .trip { display: flex; gap: 6px; align-items: center; max-width: 520px; }
     .trip input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; background: #fff; color: var(--text); }
     .trip input:focus { outline: 2px solid #fdba74; border-color: var(--accent); }
     .trip .swap, .trip .clear { flex: none; border: 0; background: #f1f2f4; border-radius: 8px; width: 32px; height: 34px; font-size: 15px; cursor: pointer; color: var(--muted); padding: 0; }
@@ -105,34 +101,29 @@
       main { grid-template-columns: 1fr; grid-template-rows: 40vh 1fr; }
       #map { order: 1; }
       #list { order: 2; border-right: 0; border-top: 1px solid var(--line); }
-      .tabs { max-width: none; }
     }
   </style>
 </head>
 <body>
   <header>
-    <div class="row1">
-      <div class="tabs">
-        <button class="tab" data-dir="to-hardoi">कानपुर → हरदोई</button>
-        <button class="tab" data-dir="to-kanpur">हरदोई → कानपुर</button>
-      </div>
-      <button class="icon-btn" id="share-btn" aria-label="ऐप शेयर करें (QR कोड)" title="ऐप शेयर करें">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm10-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h2v2h-2v-2zm-6 4h2v2h-2v-2zm2 2h2v2h-2v-2zm4 0h2v2h-2v-2zm-2-2h2v2h-2v-2zm2 2v-2h2v2h-2z"/></svg>
-      </button>
-    </div>
     <form class="trip" id="trip" autocomplete="off">
       <input id="trip-from" list="places" placeholder="कहाँ से (जैसे उन्नाव)" aria-label="कहाँ से" enterkeyhint="next" />
       <button type="button" class="swap" id="trip-swap" aria-label="उलटें" title="उलटें">⇄</button>
       <input id="trip-to" list="places" placeholder="कहाँ तक (जैसे मल्लावां)" aria-label="कहाँ तक" enterkeyhint="search" />
       <button type="submit" class="go">खोजें</button>
-      <button type="button" class="clear" id="trip-clear" aria-label="हटाएँ" title="हटाएँ" hidden>×</button>
+      <button type="button" class="clear" id="trip-clear" aria-label="कानपुर → हरदोई पर वापस जाएँ" title="कानपुर → हरदोई" hidden>×</button>
     </form>
     <datalist id="places"></datalist>
     <div class="trip-msg" id="trip-msg"></div>
-    <div class="status" id="status">लोड हो रहा है…</div>
+    <div class="row1">
+      <div class="status" id="status">लोड हो रहा है…</div>
+      <button class="icon-btn" id="share-btn" aria-label="ऐप शेयर करें (QR कोड)" title="ऐप शेयर करें">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm10-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h2v2h-2v-2zm-6 4h2v2h-2v-2zm2 2h2v2h-2v-2zm4 0h2v2h-2v-2zm-2-2h2v2h-2v-2zm2 2v-2h2v2h-2z"/></svg>
+      </button>
+    </div>
   </header>
   <main>
-    <div id="list"></div>
+    <div id="list"><div class="note">लोड हो रहा है…</div></div>
     <div id="map"></div>
   </main>
 
