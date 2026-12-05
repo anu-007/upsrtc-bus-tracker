@@ -1,4 +1,4 @@
-// कानपुर ⇄ हरदोई बस ट्रैकर. Data: `${API_BASE}/api/buses?dir=…` and routes.json.
+// UPSRTC bus tracker. Data: /api/buses (Kanpur-Hardoi roads, with routes.json) and /api/trip (any two UPSRTC stops).
 
 const REFRESH_MS = 30000;
 const API_BASE = window.API_BASE || "";
@@ -93,21 +93,46 @@ function straightKm(a, b) {
 }
 
 // --- कहाँ से / कहाँ तक (search by place) ------------------------------------
-// Towns on the two roads; any other place is looked up by name (/api/place) and
-// accepted if it's next to one of the roads.
+// Two ways to track:
+//  * "corridor": both places on the Kanpur-Hardoi roads -> GPS matching along those roads
+//    (/api/buses; finds every bus on the road, even ones UPSRTC hasn't put on a trip)
+//  * "network": any two UPSRTC stops -> UPSRTC's own list of buses heading to the stop
+//    (/api/trip), with their live GPS
+// Towns on the two roads (with their UPSRTC stop); other places are UPSRTC stops
+// (/api/stops) or, along the two roads, any village (/api/place).
+const stopOf = (id, classification, name) => ({ id, classification, name });
 const TOWNS = [
-  { name: "कानपुर", en: "kanpur", lat: 26.4499, lng: 80.3319 },
-  { name: "उन्नाव", en: "unnao", lat: 26.5393, lng: 80.4878 },
-  { name: "सफीपुर", en: "safipur", lat: 26.733, lng: 80.3426 },
-  { name: "बांगरमऊ", en: "bangarmau", lat: 26.889, lng: 80.211 },
-  { name: "मल्लावां", en: "mallawan", lat: 27.0595, lng: 80.149 },
-  { name: "चौबेपुर", en: "chaubepur", lat: 26.626, lng: 80.199 },
-  { name: "बिल्हौर", en: "bilhaur", lat: 26.843, lng: 80.067 },
-  { name: "बिलग्राम", en: "bilgram", lat: 27.175, lng: 80.033 },
-  { name: "हरदोई", en: "hardoi", lat: 27.3965, lng: 80.131 },
+  { name: "कानपुर", en: "kanpur", lat: 26.4499, lng: 80.3319, stop: stopOf(7, "GROUP", "KANPUR") },
+  { name: "उन्नाव", en: "unnao", lat: 26.5393, lng: 80.4878, stop: stopOf(11931, "STOP_AREA", "UNNAO") },
+  { name: "सफीपुर", en: "safipur", lat: 26.733, lng: 80.3426, stop: stopOf(11706, "STOP_AREA", "SAFIPUR") },
+  { name: "बांगरमऊ", en: "bangarmau", lat: 26.889, lng: 80.211, stop: stopOf(11482, "STOP_AREA", "BANGARMAU") },
+  { name: "मल्लावां", en: "mallawan", lat: 27.0595, lng: 80.149, stop: stopOf(13320, "STOP_AREA", "MALLAWAN") },
+  { name: "चौबेपुर", en: "chaubepur", lat: 26.626, lng: 80.199, stop: stopOf(24497, "STOP_AREA", "CHAUBEPUR KANPUR") },
+  { name: "बिल्हौर", en: "bilhaur", lat: 26.843, lng: 80.067, stop: stopOf(11543, "STOP_AREA", "BILHAUR") },
+  { name: "बिलग्राम", en: "bilgram", lat: 27.175, lng: 80.033, stop: stopOf(11064, "STOP_AREA", "BILGRAM") },
+  { name: "हरदोई", en: "hardoi", lat: 27.3965, lng: 80.131, stop: stopOf(10803, "STOP_AREA", "HARDOI") },
 ];
+// Bigger cities by Hindi name -> UPSRTC stop name (looked up when chosen)
+const CITIES = [
+  ["लखनऊ", "lucknow", "LUCKNOW"], ["सीतापुर", "sitapur", "SITAPUR"], ["लखीमपुर", "lakhimpur", "LAKHIMPUR"],
+  ["शाहजहांपुर", "shahjahanpur", "SHAHJAHANPUR"], ["बरेली", "bareilly", "BAREILLY"], ["पीलीभीत", "pilibhit", "PILIBHIT"],
+  ["फर्रुखाबाद", "farrukhabad", "FARRUKHABAD"], ["कन्नौज", "kannauj", "KANNAUJ"], ["इटावा", "etawah", "ETAWAH"],
+  ["मैनपुरी", "mainpuri", "MAINPURI"], ["एटा", "etah", "ETAH BUS STATION"], ["फिरोजाबाद", "firozabad", "FIROZABAD"],
+  ["आगरा", "agra", "AGRA"], ["मथुरा", "mathura", "MATHURA"], ["अलीगढ़", "aligarh", "ALIGARH"],
+  ["बदायूं", "badaun", "BADAUN"], ["मुरादाबाद", "moradabad", "MORADABAD"], ["रामपुर", "rampur", "RAMPUR BUS STATION"],
+  ["मेरठ", "meerut", "MEERUT"], ["गाजियाबाद", "ghaziabad", "GHAZIABAD"], ["दिल्ली", "delhi", "DELHI"],
+  ["नोएडा", "noida", "NOIDA SECTOR 37"], ["हापुड़", "hapur", "HAPUR"], ["बुलंदशहर", "bulandshahr", "BULANDSHAHR"],
+  ["मुजफ्फरनगर", "muzaffarnagar", "MUZAFFAR NAGAR"], ["सहारनपुर", "saharanpur", "SAHARANPUR"], ["हरिद्वार", "haridwar", "HARIDWAR"],
+  ["झांसी", "jhansi", "JHANSI"], ["उरई", "orai", "ORAI"], ["बांदा", "banda", "BANDA"], ["फतेहपुर", "fatehpur", "FATEHPUR"],
+  ["प्रयागराज", "prayagraj", "PRAYAGRAJ"], ["वाराणसी", "varanasi", "VARANASI"], ["मिर्जापुर", "mirzapur", "MIRZAPUR"],
+  ["जौनपुर", "jaunpur", "JAUNPUR"], ["आजमगढ़", "azamgarh", "AZAMGARH BUS STATION"], ["प्रतापगढ़", "pratapgarh", "PRATAPGARH BUS STATION"],
+  ["रायबरेली", "raebareli", "RAEBARELI"], ["सुल्तानपुर", "sultanpur", "SULTANPUR"], ["बाराबंकी", "barabanki", "BARABANKI"],
+  ["अयोध्या", "ayodhya", "AYODHYA"], ["गोंडा", "gonda", "GONDA"], ["बहराइच", "bahraich", "BAHRAICH"],
+  ["बस्ती", "basti", "BASTI BUS STATION"], ["गोरखपुर", "gorakhpur", "GORAKHPUR"], ["शाहाबाद", "shahabad", "SHAHABAD"],
+  ["संडीला", "sandila", "SANDILA"],
+].map(([name, en, upsrtc]) => ({ name, en, upsrtc }));
 const PLACE_ROAD_KM = 4; // a town centre can be a little off the highway
-let trip = null;         // { from, to, routes: [{ key, fromKm, toKm }], dir, full }
+let trip = null;         // corridor: { mode, key, from, to, routes: [{ key, fromKm, toKm }], dir, full } | network: { mode, key, from, to }
 const DEFAULT_TRIP = ["कानपुर", "हरदोई"];
 let tripMarkers = [];
 
@@ -124,13 +149,42 @@ function onRoads(p) {
 // Places chosen from the suggestions (exact spot), by name
 const picked = new Map();
 
+// UPSRTC stops whose name contains q (cached)
+const stopCache = new Map();
+async function fetchStops(q) {
+  const k = norm(q);
+  if (!stopCache.has(k)) {
+    stopCache.set(k, fetch(`${API_BASE}/api/stops?q=${encodeURIComponent(k)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
+      .then((b) => b.stops || [])
+      .catch((e) => { stopCache.delete(k); throw e; }));
+  }
+  return stopCache.get(k);
+}
+
+// "KAISERBAGH BUS STATION" -> "Kaiserbagh Bus Station"
+const niceStop = (n) => n.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
+async function cityPlace(c) {
+  const stops = await fetchStops(c.upsrtc.toLowerCase());
+  const s = stops.find((x) => x.name === c.upsrtc) || stops[0];
+  return s ? { name: c.name, stop: s } : { notFound: c.name };
+}
+
 async function resolvePlace(text) {
   const t = norm(text || "");
   if (!t) return null;
   if (picked.has(t)) return picked.get(t);
   const town = TOWNS.find((x) => norm(x.name) === t || x.en === t) ||
     TOWNS.find((x) => norm(x.name).startsWith(t) || x.en.startsWith(t));
-  if (town) return { name: town.name, lat: town.lat, lng: town.lng };
+  if (town) return { name: town.name, lat: town.lat, lng: town.lng, stop: town.stop };
+  const city = CITIES.find((x) => norm(x.name) === t || x.en === t) ||
+    CITIES.find((x) => norm(x.name).startsWith(t) || x.en.startsWith(t));
+  if (city) return cityPlace(city);
+  // a UPSRTC stop of exactly that name
+  const stop = (await fetchStops(t).catch(() => [])).find((x) => norm(x.name) === t);
+  if (stop) return { name: niceStop(stop.name), stop };
+  // a village next to the Kanpur-Hardoi roads
   const res = await fetch(`${API_BASE}/api/place?q=${encodeURIComponent(text.trim())}`);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || res.status);
@@ -138,7 +192,21 @@ async function resolvePlace(text) {
   return hit ? { name: hit.name, lat: hit.lat, lng: hit.lng } : { notFound: text.trim() };
 }
 
+// Corridor tracking when both places are on the Kanpur-Hardoi roads, else UPSRTC's network
 function buildTrip(from, to) {
+  const onCorridor = (p) => !p || (p.lat != null && onRoads(p).length > 0);
+  if (onCorridor(from) && onCorridor(to)) {
+    const t = buildCorridorTrip(from, to);
+    if (!t.error || !(from?.stop && to?.stop)) return t;
+  }
+  if (!from || !to) return { error: "दोनों जगहें लिखें: कहाँ से और कहाँ तक।" };
+  const missing = [from, to].find((p) => !p.stop);
+  if (missing) return { error: `“${missing.name}” पर UPSRTC का बस स्टॉप नहीं मिला। सुझावों में से पास का बस स्टेशन चुनें।` };
+  if (from.stop.id === to.stop.id) return { error: "कहाँ से और कहाँ तक, दोनों एक ही जगह हैं।" };
+  return { mode: "network", key: `net:${from.stop.id}:${to.stop.id}`, from, to };
+}
+
+function buildCorridorTrip(from, to) {
   const fr = from && onRoads(from);
   const tr = to && onRoads(to);
   const keys = Object.keys(routes).filter((k) => (!fr || fr.some((x) => x.key === k)) && (!tr || tr.some((x) => x.key === k)));
@@ -164,12 +232,12 @@ function buildTrip(from, to) {
     if (end(to)) r.toKm = null;
   }
   const full = rs.every((r) => r.fromKm == null && r.toKm == null); // whole Kanpur-Hardoi route
-  return { from, to, routes: rs, dir: d, full };
+  return { mode: "corridor", key: d, from, to, routes: rs, dir: d, full };
 }
 
 // Is this bus still coming to my stop (and not yet past where I'm going)?
 function tripMatch(b) {
-  if (!trip) return {};
+  if (!trip || trip.mode !== "corridor") return {};
   const sign = data.dir === "to-kanpur" ? -1 : 1;
   for (const r of trip.routes) {
     const p = projectOn(r.key, b.lat, b.lng);
@@ -183,16 +251,52 @@ function tripMatch(b) {
   return null;
 }
 
+// The Kanpur-Hardoi roads and terminals only matter in corridor mode
+const corridorLayers = () => [...Object.values(routeLayers), ...terminalMarkers];
+function showCorridor(on) {
+  for (const l of corridorLayers()) {
+    if (on && !map.hasLayer(l)) l.addTo(map);
+    if (!on && map.hasLayer(l)) map.removeLayer(l);
+  }
+}
+
+// Network mode: the road between the two stops (OpenStreetMap routing), else a straight line
+let netLine = null;
+let netLineKey = null;
+async function drawNetLine() {
+  const a = trip?.mode === "network" && trip.from, z = a && trip.to;
+  if (!a || a.lat == null || z.lat == null) {
+    if (netLine) { map.removeLayer(netLine); netLine = null; netLineKey = null; }
+    return;
+  }
+  const key = trip.key;
+  if (netLineKey === key) return;
+  netLineKey = key;
+  if (netLine) map.removeLayer(netLine);
+  netLine = L.polyline([[a.lat, a.lng], [z.lat, z.lng]], { ...ROUTE_STYLE.normal, dashArray: "6 8" }).addTo(map);
+  try {
+    const p = (x) => `${x.lat.toFixed(3)},${x.lng.toFixed(3)}`;
+    const res = await fetch(`${API_BASE}/api/road?from=${p(a)}&to=${p(z)}`);
+    const body = await res.json();
+    if (res.ok && body.line?.length > 1 && netLineKey === key && netLine) {
+      netLine.setLatLngs(body.line);
+      netLine.setStyle({ dashArray: null });
+    }
+  } catch {}
+}
+
 function drawTripStops() {
   tripMarkers.forEach((m) => map.removeLayer(m));
   tripMarkers = [];
+  showCorridor(trip?.mode !== "network");
+  drawNetLine();
   // a searched stop at Kanpur/Hardoi gets its own label, so hide the plain one
   TERMINALS.forEach((t, i) => {
     const dup = [trip?.from, trip?.to].some((p) => p && straightKm(p, t) < 3);
     terminalMarkers[i].getTooltip()?.setOpacity(dup ? 0 : 0.9);
   });
   for (const [p, color, label] of [[trip?.from, "#15803d", "से"], [trip?.to, "#b91c1c", "तक"]]) {
-    if (!p) continue;
+    if (!p || p.lat == null) continue;
     tripMarkers.push(
       L.circleMarker([p.lat, p.lng], { radius: 8, color: "#fff", weight: 3, fillColor: color, fillOpacity: 1 })
         .bindTooltip(`${p.name} (${label})`, { permanent: true, direction: "left", offset: [-8, 0] })
@@ -204,8 +308,9 @@ function drawTripStops() {
 // Whole corridor, or just the searched stretch (कहाँ से → कहाँ तक)
 const fitAll = () => {
   map.invalidateSize();
-  const pts = trip?.from && trip?.to ? [trip.from, trip.to] : TERMINALS;
-  map.fitBounds(pts.map((s) => [s.lat, s.lng]), { padding: [50, 50], maxZoom: trip?.from && trip?.to ? 12 : 10 });
+  const ends = [trip?.from, trip?.to].filter((p) => p && p.lat != null);
+  const pts = ends.length === 2 ? ends : trip?.mode === "network" ? [] : TERMINALS;
+  if (pts.length) map.fitBounds(pts.map((s) => [s.lat, s.lng]), { padding: [50, 50], maxZoom: ends.length === 2 ? 12 : 10 });
 };
 map.setView([26.92, 80.23], 9);
 fitAll();
@@ -264,6 +369,7 @@ function distanceText(b) {
   if (locState === "denied") return "लोकेशन की अनुमति नहीं मिली। ब्राउज़र की सेटिंग में इस साइट को लोकेशन की अनुमति दें।";
   if (locState === "error") return `आपकी लोकेशन नहीं मिल पाई। <button class="mine-btn" data-locate>फिर कोशिश करें</button>`;
   if (locState === "asking" || !me) return "आपकी लोकेशन ली जा रही है…";
+  if (b.lat == null) return "इस बस की लाइव लोकेशन अभी नहीं मिल रही, इसलिए दूरी नहीं बता सकते।";
 
   const straight = straightKm(me, b);
   const onRoad = b.fromKanpurKm != null && projectOn(b.route, me.lat, me.lng);
@@ -378,7 +484,7 @@ function drawMe() {
     if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: meIcon, zIndexOffset: 2000 }).bindTooltip("आप यहाँ हैं").addTo(map);
     meMarker.setLatLng([me.lat, me.lng]);
   }
-  if (me && b) {
+  if (me && b && b.lat != null) {
     const pts = [[b.lat, b.lng], [me.lat, me.lng]];
     // Draw the actual road path when we have one, else a dashed straight line
     const road = roadInfo?.bus === b.number && roadInfo.result?.line?.length > 1 ? roadInfo.result.line : null;
@@ -423,6 +529,15 @@ function drawSelection() {
 
 // Zoom to the selected bus's remaining route (and to me, if my location is known)
 function fitSelected(b) {
+  if (b.lat == null) return;
+  if (data?.mode === "network") {
+    // the bus and the stop it's coming to (and me)
+    const pts = [[b.lat, b.lng]];
+    if (trip?.from?.lat != null) pts.push([trip.from.lat, trip.from.lng]);
+    if (me) pts.push([me.lat, me.lng]);
+    if (pts.length < 2) return map.setView([b.lat, b.lng], 13, { animate: true });
+    return map.fitBounds(pts, { padding: [40, 40], maxZoom: 14, animate: true });
+  }
   const pts = aheadPath(b);
   if (me) pts.push([me.lat, me.lng]);
   if (pts.length < 2) return map.setView([b.lat, b.lng], 13, { animate: true });
@@ -459,6 +574,26 @@ function busRow(b, m) {
     </div>`;
 }
 
+// Network mode: a bus on its way to "कहाँ से" (UPSRTC's live ETA there)
+const inMins = (m) => (m < 1 ? "पहुँच रही है" : m < 60 ? `${m} मिनट में` : `${Math.floor(m / 60)} घंटा ${m % 60} मिनट में`);
+function netBusRow(b) {
+  const from = esc(trip?.from?.name || data.from.name);
+  const to = esc(trip?.to?.name || data.to.name);
+  const board = esc(b.boardAt);
+  const where = b.lat == null
+    ? `<span class="dot" style="background:#9ca3af"></span>लाइव लोकेशन नहीं मिल रही`
+    : `<span class="dot" style="background:${b.moving ? "#15803d" : "#b45309"}"></span>${b.moving ? `${b.speed} किमी/घंटा` : "रुकी हुई"}${b.distKm != null ? ` · ${from} से ${fmtKm(b.distKm)} दूर` : ""}`;
+  return `
+    <div class="bus ${b.number === selected ? "on" : ""}" data-num="${esc(b.number)}">
+      <div class="top"><span class="num">${esc(b.number)}</span><span class="left">~${fmt12(b.eta)} · ${inMins(b.etaMin)}</span></div>
+      <div class="stop-eta">📍 <b>${board}</b> ~${fmt12(b.eta)}${b.arrive ? ` → <b>${to}</b> ~${fmt12(b.arrive)}` : ""}</div>
+      <div class="where">${where}</div>
+      <div class="times">${esc(b.route)}${b.type ? ` · ${esc(busType(b.type))}` : ""}</div>
+      <div class="times">${b.late ? "देर से चल रही" : "समय पर"} (समय सारणी: ${fmt12(b.scheduled)})${b.updatedAt ? ` · GPS ${ago(b.updatedAt)}` : ""}</div>
+      ${b.number === selected ? `<div class="mine">📍 ${locState === "off" ? `<button class="mine-btn" data-locate>यह बस आपसे कितनी दूर है?</button>` : distanceText(b)}</div>` : ""}
+    </div>`;
+}
+
 function timetableRows() {
   const now = nowHHMM();
   const rows = data.timetable || [];
@@ -470,7 +605,8 @@ function timetableRows() {
       const past = t.arrival && t.arrival < now && t.departure && t.departure < now;
       const when = t.departure && t.arrival ? `${fmt12(t.departure)} → ${fmt12(t.arrival)}`
         : t.departure ? `चलेगी ${fmt12(t.departure)}` : `पहुँचेगी ${fmt12(t.arrival)}`;
-      return `<tr class="${past ? "past" : ""}"><td>${when}</td><td>${esc(t.number || busType(t.type))}</td></tr>`;
+      const via = t.route ? `<small class="via">${esc(t.boardAt && data.mode === "network" ? `${t.boardAt} · ` : "")}${esc(t.route)}</small>` : "";
+      return `<tr class="${past ? "past" : ""}"><td>${when}${via}</td><td>${esc(t.number || busType(t.type))}</td></tr>`;
     })
     .join("");
   const empty = list.length ? "" : `<div class="note">आज अब कोई बस नहीं है।</div>`;
@@ -483,6 +619,7 @@ function timetableRows() {
 
 function render() {
   if (!data) return;
+  if (data.mode === "network") return renderNetwork();
   const from = PLACE[data.from] || data.from;
   const to = PLACE[data.to] || data.to;
   // With a search, keep only buses still coming to "कहाँ से", nearest first
@@ -508,7 +645,28 @@ function render() {
   html += `<div class="head">आज की समय सारणी · ${from} → ${to}</div>`;
   html += timetableRows();
   listEl.innerHTML = html;
+  drawBuses(buses, (b) => `${b.number} · ${to} ${b.remainingKm} किमी`);
+}
 
+function renderNetwork() {
+  const from = esc(trip?.from?.name || data.from.name);
+  const to = esc(trip?.to?.name || data.to.name);
+  const buses = data.buses || [];
+  let html = `<div class="head">${from} → ${to} वाली बसें (${buses.length})</div>`;
+  if (data.gpsAvailable === false) html += `<div class="note warn">अभी बसों की लाइव लोकेशन उपलब्ध नहीं है।</div>`;
+  if (!buses.length) {
+    html += `<div class="note">अगले 6 घंटे में ${from} आने वाली कोई बस UPSRTC पर नहीं दिख रही। नीचे समय सारणी देखें।</div>`;
+  } else {
+    html += buses.map(netBusRow).join("");
+  }
+  html += `<div class="head">आज की समय सारणी · ${from} → ${to} (${(data.timetable || []).length})</div>`;
+  html += timetableRows();
+  listEl.innerHTML = html;
+  drawBuses(buses.filter((b) => b.lat != null), (b) => `${b.number} · ${from} ~${fmt12(b.eta)}`);
+}
+
+// Bus markers (dimmed when another bus is selected)
+function drawBuses(buses, tip) {
   const seen = new Set();
   const anySelected = buses.some((x) => x.number === selected);
   for (const b of buses) {
@@ -520,7 +678,7 @@ function render() {
       .setLatLng([b.lat, b.lng])
       .setIcon(icon(b, on, dim))
       .setZIndexOffset(on ? 1000 : dim ? -1000 : 0)
-      .bindTooltip(`${b.number} · ${to} ${b.remainingKm} किमी`);
+      .bindTooltip(tip(b));
   }
   for (const id of Object.keys(markers)) {
     if (!seen.has(id)) {
@@ -554,11 +712,22 @@ map.on("click", deselect);
 async function refresh() {
   const id = ++requestId;
   try {
-    const res = await fetch(`${API_BASE}/api/buses?dir=${dir}`, { cache: "no-store" });
+    const url = trip?.mode === "network"
+      ? `${API_BASE}/api/trip?from=${encodeURIComponent(stopParam(trip.from.stop))}&to=${encodeURIComponent(stopParam(trip.to.stop))}`
+      : `${API_BASE}/api/buses?dir=${dir}`;
+    const res = await fetch(url, { cache: "no-store" });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `Server error ${res.status}`);
     if (id !== requestId) return; // a newer request (e.g. a new search) is in flight
     data = body;
+    if (data.mode === "network") {
+      // the server knows where the stops are; put them on the map
+      let moved = false;
+      for (const [p, q] of [[trip.from, data.from], [trip.to, data.to]]) {
+        if (p && p.lat == null && q?.lat != null) { p.lat = q.lat; p.lng = q.lng; moved = true; }
+      }
+      if (moved) { drawTripStops(); if (!selected) fitAll(); }
+    }
     const live = data.gpsAvailable !== false;
     statusEl.innerHTML = `${live ? "<b>● लाइव</b>" : '<b class="down">● लाइव लोकेशन बंद</b>'} · अपडेट ${clock12(new Date())}`;
     render(); // keeps the current view; the selected bus moves along its highlighted route
@@ -570,8 +739,13 @@ async function refresh() {
   }
 }
 
-function setDir(next) {
-  dir = next;
+const stopParam = (s) => `${s.id}:${s.classification}:${s.name}`;
+
+// Load buses for a trip: key is the corridor direction or "net:<from>:<to>"
+let loadedKey = null;
+function load(key) {
+  loadedKey = key;
+  dir = trip?.mode === "corridor" ? trip.dir : null;
   data = null;
   selected = null;
   showAllTimes = false;
@@ -604,12 +778,12 @@ async function applyTrip(fText, tText) {
     [from, to] = await Promise.all([resolvePlace(fText), resolvePlace(tText)]);
   } catch (e) {
     console.warn("Place search failed:", e);
-    tripMsg.textContent = `जगह नहीं ढूँढ पाए। पास के कस्बे का नाम लिखें, जैसे ${TOWNS.slice(1, 5).map((t) => t.name).join(", ")}`;
+    tripMsg.textContent = "जगह नहीं ढूँढ पाए। इंटरनेट देखें, या सुझावों में से बस स्टेशन चुनें।";
     return false;
   }
   const bad = [from, to].find((p) => p?.notFound);
   if (bad) {
-    tripMsg.textContent = `“${bad.notFound}” इन बसों के रास्ते पर नहीं मिला। पास के कस्बे का नाम लिखें: ${TOWNS.map((t) => t.name).join(", ")}`;
+    tripMsg.textContent = `“${bad.notFound}” नहीं मिला। सुझावों में से बस स्टेशन या शहर चुनें (जैसे लखनऊ, सीतापुर, बरेली)।`;
     return false;
   }
   const t = buildTrip(from, to);
@@ -627,7 +801,7 @@ async function applyTrip(fText, tText) {
   document.activeElement?.blur?.(); // hide the phone keyboard
   drawTripStops();
   selected = null;
-  if (trip.dir !== dir) setDir(trip.dir);
+  if (trip.key !== loadedKey) load(trip.key);
   else { render(); fitAll(); }
   return true;
 }
@@ -646,12 +820,13 @@ tripForm.addEventListener("submit", (e) => {
 });
 
 // --- suggestions while typing ---------------------------------------------------
-// Towns show at once; villages come from OpenStreetMap (via /api/place) as you type.
-// Only places next to a bus road are suggested, with how far along the road they are.
+// Kanpur-Hardoi towns and big cities (Hindi) show at once; as you type, UPSRTC bus
+// stops (/api/stops) and villages along the Kanpur-Hardoi roads (/api/place) join in.
 const suggestEl = document.getElementById("suggest");
 const headerEl = document.querySelector("header");
 const ROAD_HINT = { unnao: "उन्नाव वाला रास्ता", bilhaur: "बिल्हौर वाला रास्ता" };
 const villageCache = new Map(); // query -> [place] | "loading" | "error"
+const stopSuggest = new Map();  // query -> [UPSRTC stop] | "loading"
 let sugInput = null;  // the box the list belongs to
 let sugItems = [];    // places shown, in order
 let sugActive = -1;
@@ -666,19 +841,24 @@ function otherPlace(input) {
   if (!t) return null;
   if (picked.has(t)) return picked.get(t);
   const town = TOWNS.find((x) => norm(x.name) === t || x.en === t);
-  return town || null;
+  return town || CITIES.find((x) => norm(x.name) === t || x.en === t) || null;
 }
+
+const hasStop = (p) => !!(p && (p.stop || p.upsrtc));
 
 // "कानपुर से 45 किमी · उन्नाव वाला रास्ता", and whether a direct bus goes there from the other box
 function placeHint(p, other) {
-  const roads = onRoads(p);
-  if (!roads.length && Object.keys(routes).length) return null; // not on a bus road
+  const roads = p.lat != null ? onRoads(p) : [];
+  if (!roads.length) {
+    if (hasStop(p)) return { text: p.stop?.classification === "GROUP" ? "शहर के सभी बस स्टेशन" : "UPSRTC बस स्टेशन / स्टॉप", ok: true };
+    if (Object.keys(routes).length) return null; // a village off the Kanpur-Hardoi roads
+  }
   const km = roads.length ? Math.round(Math.min(...roads.map((r) => r.km))) : null;
   const parts = [];
   if (km != null && km >= 3) parts.push(`कानपुर से ${km} किमी`);
   if (roads.length) parts.push(roads.length > 1 ? "दोनों रास्ते" : ROAD_HINT[roads[0].key]);
   let ok = true;
-  if (other && roads.length && straightKm(other, p) > 1) {
+  if (other && roads.length && other.lat != null && straightKm(other, p) > 1 && !(hasStop(p) && hasStop(other))) {
     const o = onRoads(other);
     ok = roads.some((r) => o.some((x) => x.key === r.key));
     if (!ok) parts.push(`${other.name} से सीधी बस नहीं`);
@@ -695,17 +875,21 @@ function areaOf(v) {
 function showSuggest(input) {
   sugInput = input;
   const q = norm(input.value || "");
-  const exactTown = TOWNS.some((t) => norm(t.name) === q || t.en === q);
-  if (q.length >= 3 && !exactTown && !villageCache.has(q)) fetchVillages(q);
+  const exact = [...TOWNS, ...CITIES].some((t) => norm(t.name) === q || t.en === q);
+  if (q.length >= 2 && !exact && !villageCache.has(q)) fetchMore(q);
   const other = otherPlace(input);
   const reachable = (p) => (placeHint(p, other)?.ok ? 1 : 0);
-  const towns = TOWNS.filter((t) => !q || exactTown || norm(t.name).includes(q) || t.en.includes(q))
-    .sort((x, y) => reachable(y) - reachable(x)); // places with no direct bus go last
-  const vill = q.length >= 3 && !exactTown ? villageCache.get(q) : null;
+  const matches = (t) => !q || exact || norm(t.name).includes(q) || t.en.includes(q);
+  const towns = TOWNS.filter(matches).sort((x, y) => reachable(y) - reachable(x)); // no direct bus: last
+  const cities = q && !exact ? CITIES.filter(matches).slice(0, 6) : [];
+  const known = new Set([...TOWNS.map((t) => t.stop.name), ...CITIES.map((c) => c.upsrtc)]);
+  const st = q.length >= 2 && !exact ? stopSuggest.get(q) : null;
+  const stops = Array.isArray(st) ? st.filter((x) => !known.has(x.name)).slice(0, 8) : [];
+  const vill = q.length >= 3 && !exact ? villageCache.get(q) : null;
   const villages = Array.isArray(vill)
     ? vill.filter((v) => !TOWNS.some((t) => t.name === v.name) && onRoads(v).length)
         .filter((v, i, a) => a.findIndex((x) => x.name === v.name) === i)
-        .slice(0, 6)
+        .slice(0, 5)
     : [];
 
   sugItems = [];
@@ -717,21 +901,28 @@ function showSuggest(input) {
     const i = sugItems.length - 1;
     return `<li role="option" id="sug-${i}" data-i="${i}" class="${h.ok ? "" : "off"}"><span class="nm">${title}</span>${sub ? `<small>${esc(sub)}</small>` : ""}${h.text ? `<small>${esc(h.text)}</small>` : ""}</li>`;
   };
+  const named = (t) => `${esc(t.name)}<span class="en">${cap(t.en)}</span>`;
   if (towns.length) {
-    html += towns.map((t) => row(t, `${esc(t.name)}<span class="en">${cap(t.en)}</span>`, "")).join("");
+    if (!q) html += `<li class="group">कानपुर – हरदोई रास्ता</li>`;
+    html += towns.map((t) => row(t, named(t), "")).join("");
+  }
+  if (cities.length) html += cities.map((c) => row(c, named(c), "")).join("");
+  if (stops.length) {
+    html += `<li class="group">UPSRTC बस स्टॉप</li>`;
+    html += stops.map((x) => row({ name: niceStop(x.name), stop: x }, esc(niceStop(x.name)), "")).join("");
   }
   if (villages.length) {
-    html += `<li class="group">गाँव / जगहें</li>`;
+    html += `<li class="group">कानपुर – हरदोई रास्ते के गाँव</li>`;
     html += villages.map((v) => row(v, esc(v.name), areaOf(v))).join("");
   }
-  if (vill === "loading") html += `<li class="info">गाँव ढूँढ रहे हैं…</li>`;
-  else if (q.length >= 3 && !exactTown && !sugItems.length && (Array.isArray(vill) || vill === "error")) {
-    html += `<li class="info">${vill === "error" ? "अभी गाँव नहीं ढूँढ पाए।" : "बस के रास्ते पर इस नाम की जगह नहीं मिली।"} पूरा नाम लिखें या पास के कस्बे का नाम।</li>`;
-  } else if (q.length > 0 && q.length < 3 && !towns.length) {
-    html += `<li class="info">गाँव का नाम पूरा लिखें…</li>`;
+  if (!q) html += `<li class="info">कोई भी शहर या बस स्टेशन लिखें, जैसे लखनऊ, Sitapur, Bareilly</li>`;
+  const loading = vill === "loading" || st === "loading";
+  if (loading) html += `<li class="info">ढूँढ रहे हैं…</li>`;
+  else if (q.length >= 2 && !exact && !sugItems.length) {
+    html += `<li class="info">इस नाम का बस स्टॉप नहीं मिला। अंग्रेज़ी में लिखकर देखें (जैसे Lucknow) या पास के शहर का नाम लिखें।</li>`;
   }
 
-  sugActive = sugItems.length && q && !exactTown ? 0 : -1;
+  sugActive = sugItems.length && q && !exact ? 0 : -1;
   suggestEl.innerHTML = html;
   if (!html) return hideSuggest();
   // place the list right under the search boxes
@@ -757,25 +948,32 @@ function markActive() {
   on?.scrollIntoView({ block: "nearest" });
 }
 
+// Look up UPSRTC stops (2+ letters) and villages (3+ letters) once typing pauses
 let sugPending = null;
-function fetchVillages(q) {
+function fetchMore(q) {
   clearTimeout(sugTimer);
-  if (sugPending && villageCache.get(sugPending) === "loading") villageCache.delete(sugPending); // superseded
+  if (sugPending && stopSuggest.get(sugPending) === "loading") { // superseded
+    villageCache.delete(sugPending);
+    stopSuggest.delete(sugPending);
+  }
   sugPending = q;
-  villageCache.set(q, "loading"); // shows "ढूँढ रहे हैं…" straight away
+  villageCache.set(q, q.length >= 3 ? "loading" : []); // shows "ढूँढ रहे हैं…" straight away
+  stopSuggest.set(q, "loading");
   sugTimer = setTimeout(async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/place?q=${encodeURIComponent(q)}`);
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || res.status);
-      villageCache.set(q, body.places || []);
-    } catch (e) {
-      console.warn("Place suggestions failed:", e);
-      villageCache.set(q, "error");
-    }
+    const stopsJob = fetchStops(q).then((x) => stopSuggest.set(q, x)).catch(() => stopSuggest.set(q, []));
+    const villJob = q.length < 3 ? null : fetch(`${API_BASE}/api/place?q=${encodeURIComponent(q)}`)
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || res.status);
+        villageCache.set(q, body.places || []);
+      })
+      .catch((e) => { console.warn("Place suggestions failed:", e); villageCache.set(q, "error"); });
+    await stopsJob; // stops are quick: show them without waiting for villages
+    refreshSuggest(q);
+    if (villJob) await villJob;
     refreshSuggest(q);
     if (villageCache.get(q) === "error") villageCache.delete(q); // try again next time
-  }, 400); // wait until typing pauses
+  }, 300); // wait until typing pauses
 }
 
 // Redraw if the box still shows the text these results are for
@@ -787,9 +985,11 @@ function choose(i) {
   const p = sugItems[i];
   const input = sugInput;
   if (!p || !input) return;
-  const place = { name: p.name, lat: p.lat, lng: p.lng };
-  picked.set(norm(place.name), place);
-  input.value = place.name;
+  if (!p.upsrtc) { // (a big city is looked up by name when the search runs)
+    const place = { name: p.name, lat: p.lat, lng: p.lng, stop: p.stop };
+    picked.set(norm(place.name), place);
+  }
+  input.value = p.name;
   hideSuggest();
   const other = input === fromIn ? toIn : fromIn;
   if (!other.value.trim()) other.focus();  // fill the other box next
@@ -852,7 +1052,7 @@ listEl.addEventListener("click", (e) => {
   if (row) select(row.dataset.num);
 });
 
-setInterval(() => dir && refresh(), REFRESH_MS);
+setInterval(() => loadedKey && refresh(), REFRESH_MS);
 
 // Start with: a shared link (?from=&to=), else the last search, else कानपुर → हरदोई.
 // Old links ending in #to-kanpur open हरदोई → कानपुर.
@@ -944,10 +1144,10 @@ const loadQr = () => (qrLib ||= new Promise((ok, fail) => {
     }
   });
   sendBtn.addEventListener("click", () =>
-    navigator.share({ title: "कानपुर ⇄ हरदोई बस", text: "UPSRTC बसों की लाइव लोकेशन", url: url() }).catch(() => {})
+    navigator.share({ title: "UPSRTC बस ट्रैकर", text: "UPSRTC बसों की लाइव लोकेशन", url: url() }).catch(() => {})
   );
 })();
-document.addEventListener("visibilitychange", () => dir && document.visibilityState === "visible" && refresh());
+document.addEventListener("visibilitychange", () => loadedKey && document.visibilityState === "visible" && refresh());
 
 // --- PWA: offline shell + "add to home screen" prompt -------------------------
 if ("serviceWorker" in navigator && location.protocol === "https:") {

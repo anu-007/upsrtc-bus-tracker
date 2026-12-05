@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>कानपुर ⇄ हरदोई बस</title>
-  <meta name="description" content="कानपुर और हरदोई के बीच UPSRTC बसों की लाइव लोकेशन और समय सारणी" />
+  <title>UPSRTC बस ट्रैकर</title>
+  <meta name="description" content="UPSRTC बसों की लाइव लोकेशन और समय सारणी: कहाँ से, कहाँ तक लिखें" />
   <meta name="theme-color" content="#c2410c" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" />
@@ -57,6 +57,7 @@
     .tt td { padding: 7px 16px; border-top: 1px solid var(--line); }
     .tt td:last-child { text-align: right; color: var(--muted); font-size: 12px; }
     .tt tr.past td { color: #b0b5bd; }
+    .tt small.via { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
 
     .row1 { display: flex; gap: 8px; align-items: center; margin-top: 8px; max-width: 520px; }
     .icon-btn { flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 10px; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); padding: 0; }
@@ -121,9 +122,9 @@
 <body>
   <header>
     <form class="trip" id="trip" autocomplete="off">
-      <input id="trip-from" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false" placeholder="कहाँ से (जैसे उन्नाव)" aria-label="कहाँ से" enterkeyhint="next" />
+      <input id="trip-from" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false" placeholder="कहाँ से (जैसे लखनऊ)" aria-label="कहाँ से" enterkeyhint="next" />
       <button type="button" class="swap" id="trip-swap" aria-label="उलटें" title="उलटें">⇄</button>
-      <input id="trip-to" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false" placeholder="कहाँ तक (जैसे मल्लावां)" aria-label="कहाँ तक" enterkeyhint="search" />
+      <input id="trip-to" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false" placeholder="कहाँ तक (जैसे सीतापुर)" aria-label="कहाँ तक" enterkeyhint="search" />
       <button type="submit" class="go">खोजें</button>
       <button type="button" class="clear" id="trip-clear" aria-label="कानपुर → हरदोई पर वापस जाएँ" title="कानपुर → हरदोई" hidden>×</button>
     </form>

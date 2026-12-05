@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler
 
-ORS_URL = "https://api.openrouteservice.org/v2/directions/driving-car"
+ORS_URL = "https://api.heigit.org/openrouteservice/v2/directions/driving-car"  # api.openrouteservice.org closed 2026-11-24
 CACHE_TTL = 120   # seconds
 # Only answer for points in/around Uttar Pradesh, so this can't be used as a general proxy
 LAT_RANGE = (23.0, 31.5)

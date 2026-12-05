@@ -1,4 +1,4 @@
-"""Local dev server: serves the site in docs/ and the API at /api/buses and /api/road.
+"""Local dev server: serves the site in docs/ and the API (/api/buses, /api/trip, /api/stops, /api/road, /api/place).
 
 Run:  python3 server.py   then open http://localhost:8765
       (for road distances: ORS_API_KEY=... python3 server.py)
@@ -14,9 +14,12 @@ sys.path.insert(0, str(ROOT / "api"))
 import buses  # noqa: E402
 import place  # noqa: E402
 import road  # noqa: E402
+import stops  # noqa: E402
+import trip  # noqa: E402
 
 PORT = 8765
-API = {"/api/buses": buses.respond, "/api/road": road.respond, "/api/place": place.respond}
+API = {"/api/buses": buses.respond, "/api/road": road.respond, "/api/place": place.respond,
+       "/api/stops": stops.respond, "/api/trip": trip.respond}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -45,7 +48,7 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         # args[0] is the request line for access logs, but an HTTPStatus for errors
         first = str(args[0]) if args else ""
-        if ("/api/" in first and "/api/road" not in first and "/api/place" not in first) or fmt.startswith("code"):
+        if ("/api/" in first and "/api/road" not in first and "/api/place" not in first and "/api/stops" not in first) or fmt.startswith("code"):
             super().log_message(fmt, *args)
 
 

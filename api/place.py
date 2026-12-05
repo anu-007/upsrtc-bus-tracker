@@ -19,7 +19,8 @@ SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = "kanpur-hardoi-bus/1.0 (+https://kanpur-hardoi-bus.vercel.app)"
 CACHE_TTL = 24 * 3600   # place locations don't change
 # Only search the area around the two roads
-VIEWBOX = "79.8,27.6,80.7,26.2"   # left,top,right,bottom
+VIEWBOX = "79.8,27.6,80.7,26.2"   # left,top,right,bottom (Kanpur-Hardoi roads)
+UP_VIEWBOX = "77.0,30.5,84.7,23.8"  # all of Uttar Pradesh
 # Keep places people would travel from/to; drop shops, cafes and the like
 KEEP = {
     "place": None,                                   # city, town, village, hamlet, suburb...
@@ -44,8 +45,8 @@ class BadRequest(ValueError):
     pass
 
 
-def search(text):
-    ck = text.lower()
+def search(text, viewbox=VIEWBOX):
+    ck = (viewbox, text.lower())
     with _lock:
         hit = _cache.get(ck)
         if hit and time.time() - hit[0] < CACHE_TTL:
@@ -55,7 +56,7 @@ def search(text):
         "format": "jsonv2",
         "limit": 25,
         "countrycodes": "in",
-        "viewbox": VIEWBOX,
+        "viewbox": viewbox,
         "bounded": 1,
         "accept-language": "hi,en",
     }
@@ -75,6 +76,7 @@ def search(text):
         "label": p.get("display_name") or p.get("name") or text,
         "lat": round(float(p["lat"]), 5),
         "lng": round(float(p["lon"]), 5),
+        "kind": p.get("type") or "",
     } for p in data
         if p.get("category") in KEEP and (KEEP[p["category"]] is None or p.get("type") in KEEP[p["category"]])
     ][:8]
